@@ -50,7 +50,12 @@ PROHIBITED_SECRET_PATTERNS = [
     re.compile(r"refresh_token", re.IGNORECASE),
     re.compile(r"client_secret", re.IGNORECASE),
     re.compile(r"WEBHOOK_HMAC_SECRET", re.IGNORECASE),
+    re.compile(r"CIM_INTERNAL_SERVICE_BEARER_TOKENS", re.IGNORECASE),
+    re.compile(r"N8N_ENCRYPTION_KEY", re.IGNORECASE),
     re.compile(r"argon2", re.IGNORECASE),
+    re.compile(r"-----BEGIN\s+[A-Z0-9 ]*PRIVATE KEY-----"),
+    re.compile(r"postgresql(?:\+psycopg)?://[^/\s:@]+:[^@\s]+@", re.IGNORECASE),
+    re.compile(r"\bapi[_-]?key\s*[:=]", re.IGNORECASE),
 ]
 
 PROHIBITED_FILE_PATTERNS = [
@@ -97,10 +102,20 @@ def validate_notification_safety(email: NotificationEmail) -> None:
     """Enforce strict security policy on notification email content.
 
     Rules (docs/business-requirements.md & docs/api-contract.md):
+    - NO CRLF header injection in recipient_email or subject.
     - NO raw secrets (passwords, session bearer tokens, API credentials, HMAC secrets).
     - NO file attachments, file binary payloads, base64 data, or signed file download URLs.
     - NO internal notes, staff-only comments, or triage internal notes.
     """
+    if "\r" in email.recipient_email or "\n" in email.recipient_email:
+        raise NotificationSecurityError(
+            "Prohibited newline character detected in notification recipient_email"
+        )
+    if "\r" in email.subject or "\n" in email.subject:
+        raise NotificationSecurityError(
+            "Prohibited newline character detected in notification subject"
+        )
+
     targets = [email.subject, email.body_text, email.link]
     if email.body_html:
         targets.append(email.body_html)

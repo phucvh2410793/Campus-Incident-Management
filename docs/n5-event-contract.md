@@ -450,3 +450,11 @@ Chi tiết toàn bộ tài liệu runbook nằm tại:
    - Mô phỏng n8n down và phục hồi qua worker.
    - Kích hoạt rà soát SLA tức thời với `--check-sla`.
 
+## 17. Regression & Kiểm Tra Bàn Giao (W12)
+
+Mốc W12 hoàn tất kiểm thử hồi quy toàn diện (automation/outbox, email safety, scheduled SLA job) và xác minh bản bàn giao sạch credentials:
+
+- **Script kiểm tra xuất workflow & secrets mẫu**: `scripts/verify-n5-handover.py` kiểm tra toàn bộ 5 file JSON trong `workflows/` (`active=false`, chỉ dùng tham chiếu credential tượng trưng `CIM Internal Service Bearer`, không lộ metadata runtime) và rà soát `.env.example`, `backend/.env.example`, `docs/n5-*.md`, `backend/app/automation/` bảo đảm không rò rỉ secret/token/JWT/private key thật.
+- **Tăng cường làm sạch & phòng thủ**: `sanitize_error_message()` tự động che thêm token `Bearer`, `CIM_INTERNAL_SERVICE_BEARER_TOKENS` và query parameter nhạy cảm trong thông điệp lỗi lưu DB; `validate_notification_safety()` chặn thêm CRLF header injection và các biến bí mật cấu hình (`N8N_ENCRYPTION_KEY`, `CIM_INTERNAL_SERVICE_BEARER_TOKENS`, private key, PostgreSQL DSN).
+- **Bộ regression W12**: `backend/tests/test_automation_w12_regression.py` kiểm chứng xuyên suốt T13–T15 qua HTTP webhook thật + `WebhookDispatcher` + `OutboxWorkerStub`, job SLA định kỳ và vệ sinh secrets bàn giao.
+

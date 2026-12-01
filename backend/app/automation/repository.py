@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.automation.models import Notification, OutboxEvent
 from app.automation.publisher import IdempotencyConflictError
 from app.automation.schemas import EventEnvelope
+from app.automation.webhook import sanitize_error_message
 
 
 def _utc_now() -> datetime:
@@ -202,7 +203,7 @@ class OutboxRepository:
         record.next_attempt_at = current_time
         record.lease_token = None
         record.lease_expires_at = None
-        record.error_message = f"Admin retry: {reason.strip()}"
+        record.error_message = sanitize_error_message(f"Admin retry: {reason.strip()}")
         record.updated_at = current_time
         self.session.flush()
         return True
@@ -411,7 +412,7 @@ class NotificationRepository:
 
         record.status = "pending"
         record.provider_message_id = None
-        record.error_message = f"Admin retry: {reason.strip()}"
+        record.error_message = sanitize_error_message(f"Admin retry: {reason.strip()}")
         record.updated_at = current_time
         self.session.flush()
         return True

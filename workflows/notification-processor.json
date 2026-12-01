@@ -28,7 +28,7 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={\n  \"event_id\": \"{{ $('Webhook Notification Receiver').item.json.body.event_id }}\",\n  \"scenario\": \"{{ $('Webhook Notification Receiver').item.json.body.scenario || 'reported' }}\",\n  \"recipient_user_id\": \"{{ $('Webhook Notification Receiver').item.json.body.recipient_user_id }}\",\n  \"recipient_email\": \"{{ $('Webhook Notification Receiver').item.json.body.recipient_email }}\",\n  \"incident_id\": \"{{ $('Webhook Notification Receiver').item.json.body.incident_id }}\",\n  \"category\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.category || 'incident.reported') }},\n  \"department_name\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.department_name || null) }},\n  \"priority\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.priority || null) }},\n  \"reason\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.reason || null) }},\n  \"new_state\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.new_state || null) }},\n  \"resolution_summary\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.resolution_summary || null) }}\n}",
+        "jsonBody": "={\n  \"event_id\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.event_id) }},\n  \"scenario\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.scenario || 'reported') }},\n  \"recipient_user_id\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.recipient_user_id) }},\n  \"recipient_email\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.recipient_email) }},\n  \"incident_id\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.incident_id) }},\n  \"category\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.category || 'incident.reported') }},\n  \"department_name\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.department_name || null) }},\n  \"priority\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.priority || null) }},\n  \"reason\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.reason || null) }},\n  \"new_state\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.new_state || null) }},\n  \"resolution_summary\": {{ JSON.stringify($('Webhook Notification Receiver').item.json.body.resolution_summary || null) }}\n}",
         "options": {
           "response": {
             "response": {
@@ -88,7 +88,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={\n  \"status\": \"{{ $json.was_newly_sent ? 'sent' : 'skipped' }}\",\n  \"duplicate\": {{ ! $json.was_newly_sent }},\n  \"notification_id\": \"{{ $json.notification_id }}\",\n  \"provider_message_id\": \"{{ $json.provider_message_id }}\",\n  \"recipient_email\": \"{{ $json.recipient_email }}\",\n  \"subject\": \"{{ $json.subject }}\",\n  \"link\": \"{{ $json.link }}\"\n}",
+        "responseBody": "={\n  \"status\": {{ JSON.stringify($json.was_newly_sent ? 'sent' : 'skipped') }},\n  \"duplicate\": {{ !$json.was_newly_sent }},\n  \"notification_id\": {{ JSON.stringify($json.notification_id || null) }},\n  \"provider_message_id\": {{ JSON.stringify($json.provider_message_id || null) }},\n  \"recipient_email\": {{ JSON.stringify($json.recipient_email || null) }},\n  \"subject\": {{ JSON.stringify($json.subject || null) }},\n  \"link\": {{ JSON.stringify($json.link || null) }}\n}",
         "options": {
           "responseCode": 200
         }
@@ -105,7 +105,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={\n  \"status\": \"{{ $json.status }}\",\n  \"notification_id\": \"{{ $json.notification_id }}\",\n  \"error_message\": \"{{ $json.error_message }}\",\n  \"recipient_email\": \"{{ $json.recipient_email }}\",\n  \"uncertain\": {{ $json.status === 'uncertain' }}\n}",
+        "responseBody": "={\n  \"status\": {{ JSON.stringify($json.status || 'rejected') }},\n  \"notification_id\": {{ JSON.stringify($json.notification_id || null) }},\n  \"error_message\": {{ JSON.stringify($json.error_message || $json.detail || null) }},\n  \"recipient_email\": {{ JSON.stringify($json.recipient_email || null) }},\n  \"uncertain\": {{ $json.status === 'uncertain' }}\n}",
         "options": {
           "responseCode": 200
         }

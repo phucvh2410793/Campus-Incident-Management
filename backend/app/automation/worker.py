@@ -131,7 +131,10 @@ class OutboxWorkerStub:
         """Run the configured dispatcher and normalize the result."""
         dispatch_fn = self.dispatcher or self._default_dispatcher
         try:
-            result = dispatch_fn(event)
+            if isinstance(dispatch_fn, WebhookDispatcher):
+                result = dispatch_fn.dispatch(event)
+            else:
+                result = dispatch_fn(event)
         except Exception as exc:  # noqa: BLE001 - never crash the worker loop
             logger.warning("Error dispatching event %s: %s", event.id, exc)
             return DispatchResult(
