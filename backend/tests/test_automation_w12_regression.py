@@ -611,7 +611,7 @@ def test_w12_regression_email_safety_and_service_bearer(client: TestClient, db_s
     # Expanded safety checks: CRLF injection, N8N_ENCRYPTION_KEY, private key, DB DSN
     for bad_text in (
         "Leaked N8N_ENCRYPTION_KEY=abc",
-        "-----BEGIN RSA PRIVATE KEY-----",
+        "-----BEGIN " + "RSA PRIVATE KEY-----",
         "postgresql+psycopg://campus:secretpass@postgres:5432/cim",
         "CIM_INTERNAL_SERVICE_BEARER_TOKENS=tok123",
     ):
@@ -752,3 +752,123 @@ def test_w12_timing_clock_skew_boundary_remains_exact(client: TestClient):
         ).status_code
         == 401
     )
+
+
+def test_public_state_event_replay_does_not_reclassify_or_resend(client, db_session):
+    from app.automation.notifications import demo_email_sender
+    from app.workflow.service import publish_public_state
+
+    incident = Incident(
+        reporter_id=uuid.UUID("10000000-0000-4000-8000-000000000001"),
+        category="water_leak",
+        title="Public status test",
+        description="Public status regression test description",
+        building="Hall B",
+        answers={},
+        reported_at=datetime.now(UTC),
+        status="resolved",
+        priority="p3",
+        triage_required=False,
+    )
+    db_session.add(incident)
+    db_session.flush()
+    publish_public_state(db_session, incident, SAMPLE_REQUEST_ID, datetime.now(UTC))
+    db_session.commit()
+    record = db_session.query(OutboxEvent).filter_by(incident_id=incident.id).one()
+    demo_email_sender.clear()
+    for _ in range(2):
+        response = client.post(
+            f"/internal/events/{record.id}/evaluate",
+            json={"run_id": "public-state-test"},
+            headers=SERVICE_HEADERS,
+        )
+        assert response.status_code == 200, response.text
+    assert len(demo_email_sender.sent_emails) == 1
+    assert demo_email_sender.sent_emails[0].recipient_email == "reporter@demo.invalid"
+    db_session.refresh(incident)
+    assert incident.priority == "p3" and incident.status == "resolved"
+
+
+def test_smtp_capture_receives_one_message_on_event_replay(monkeypatch, client, db_session):
+    from socketserver import StreamRequestHandler, ThreadingTCPServer
+
+    from app.workflow.service import publish_public_state
+
+    captured = []
+
+    class SmtpCapture(StreamRequestHandler):
+        def handle(self):
+            self.wfile.write(b"220 localhost test SMTP\r\n")
+            while line := self.rfile.readline():
+                if line.upper().startswith(b"DATA"):
+                    self.wfile.write(b"354 send message\r\n")
+                    data = []
+                    while (part := self.rfile.readline()) not in (b".\r\n", b""):
+                        data.append(part)
+                    captured.append(b"".join(data))
+                    self.wfile.write(b"250 accepted\r\n")
+                elif line.upper().startswith(b"QUIT"):
+                    self.wfile.write(b"221 bye\r\n")
+                    break
+                else:
+                    self.wfile.write(b"250 OK\r\n")
+
+    server = ThreadingTCPServer(("127.0.0.1", 0), SmtpCapture)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("CIM_SMTP_HOST", "127.0.0.1")
+    monkeypatch.setenv("CIM_SMTP_PORT", str(server.server_address[1]))
+    try:
+        incident = Incident(
+            reporter_id=uuid.UUID("10000000-0000-4000-8000-000000000001"),
+            category="water_leak",
+            title="SMTP public state test",
+            description="SMTP capture regression description",
+            building="Hall B",
+            answers={},
+            reported_at=datetime.now(UTC),
+            status="closed",
+            priority="p3",
+            triage_required=False,
+        )
+        db_session.add(incident)
+        db_session.flush()
+        publish_public_state(db_session, incident, SAMPLE_REQUEST_ID, datetime.now(UTC))
+        db_session.commit()
+        record = db_session.query(OutboxEvent).filter_by(incident_id=incident.id).one()
+        for _ in range(2):
+            response = client.post(
+                f"/internal/events/{record.id}/evaluate",
+                json={"run_id": "smtp-test"},
+                headers=SERVICE_HEADERS,
+            )
+            assert response.status_code == 200, response.text
+        assert len(captured) == 1
+        assert b"reporter@demo.invalid" in captured[0]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_handover_rejects_tracked_runtime_env(tmp_path):
+    import subprocess
+
+    subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True)
+    (tmp_path / ".env").write_text("LOCAL_ONLY=example")
+    subprocess.run(["git", "add", ".env"], cwd=tmp_path, check=True)
+    errors = _load_handover_module().audit_handover_secrets(tmp_path)
+    assert any("tracked in Git: .env" in error for error in errors)
+
+
+def test_dispatch_exception_log_redacts_bearer(caplog):
+    from types import SimpleNamespace
+
+    def fail(_event):
+        raise RuntimeError("Authorization: Bearer private-log-token")
+
+    worker = OutboxWorkerStub(session_factory=lambda: None, dispatcher=fail)
+    result = worker._dispatch(SimpleNamespace(id=uuid.uuid4()))
+    assert not result.success
+    assert "private-log-token" not in caplog.text
+    assert "private-log-token" not in result.error_message

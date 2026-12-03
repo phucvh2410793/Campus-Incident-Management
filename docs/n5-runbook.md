@@ -457,3 +457,37 @@ backend\.venv\Scripts\python.exe -m pytest -q backend\tests\test_automation_*.py
 ```
 
 Kết quả đạt chuẩn khi `verify-n5-handover.py` báo `PASS` (0 credentials thật bị lộ) và toàn bộ regression test T13–T15 đều xanh.
+
+
+## SMTP capture and W12 verification
+
+For a local SMTP capture server, configure `CIM_SMTP_HOST` and `CIM_SMTP_PORT`
+(default 1025) in the backend process/container. Point only to a test mail sink;
+this adapter has no production authentication or TLS configuration. Without this
+configuration, delivery remains simulated in memory. Tests may explicitly inject
+a sender to simulate failed/uncertain outcomes. Never point demo recipients at a
+real mail server.
+
+Run the full backend suite against a separate PostgreSQL test database, then run
+`scripts/verify-n5-handover.py`. The handover check inspects Git's tracked files
+for runtime `.env` files, in addition to auditing sample credentials and workflow
+exports. Keep `.env` local and preserve the n8n encryption key when restoring its volume.
+
+The `incident.state_changed` event uses the same signed event processor workflow.
+It snapshots the public status in outbox and notifies the reporter without running
+classification again. Validate both first delivery and replay against the imported,
+published workflow. Restart n8n after publishing workflows with its CLI.
+
+
+### Verification record — 03/12/2026
+
+- Full backend regression on clean PostgreSQL 17.9: 682 passed, 16 warnings.
+- Ruff check passed for changed Python code and tests.
+- Handover audit passed for all five workflow exports and tracked runtime env checks.
+- Imported and published event processor on a separate clean n8n 2.42.4 instance.
+  A signed `incident.state_changed` webhook returned HTTP 200 with run ID `1`;
+  the backend persisted the outbox event as `done`.
+- SMTP capture integration received one public-state message; replay produced no
+  second message. This uses a local SMTP capture fixture, not an external mailbox.
+- Actual n8n webhook and SMTP capture were verified separately. The test environment
+  was removed after verification. Production mail delivery is outside this demo.

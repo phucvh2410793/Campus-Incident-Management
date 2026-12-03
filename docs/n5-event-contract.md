@@ -458,3 +458,14 @@ Mốc W12 hoàn tất kiểm thử hồi quy toàn diện (automation/outbox, em
 - **Tăng cường làm sạch & phòng thủ**: `sanitize_error_message()` tự động che thêm token `Bearer`, `CIM_INTERNAL_SERVICE_BEARER_TOKENS` và query parameter nhạy cảm trong thông điệp lỗi lưu DB; `validate_notification_safety()` chặn thêm CRLF header injection và các biến bí mật cấu hình (`N8N_ENCRYPTION_KEY`, `CIM_INTERNAL_SERVICE_BEARER_TOKENS`, private key, PostgreSQL DSN).
 - **Bộ regression W12**: `backend/tests/test_automation_w12_regression.py` kiểm chứng xuyên suốt T13–T15 qua HTTP webhook thật + `WebhookDispatcher` + `OutboxWorkerStub`, job SLA định kỳ và vệ sinh secrets bàn giao.
 
+
+
+## Public status notifications
+
+`incident.state_changed` is committed to outbox in the same transaction as assignment,
+acknowledgment, transition or disposition whenever public status changes. The envelope
+includes `public_state`, a snapshot of the status at that event. It contains no reason,
+resolution text, internal note or file. The event processor calls the existing evaluate
+endpoint, which sends only to the incident reporter and never reclassifies this event.
+The notification key `(event_id, kind, recipient_user_id)` suppresses replay, including
+`sent` and `uncertain` outcomes. A retry uses the original state snapshot.

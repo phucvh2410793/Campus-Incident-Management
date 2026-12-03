@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,7 +51,9 @@ ALLOWED_CREDENTIAL_ID = "cim-internal-service-bearer"
 ALLOWED_CREDENTIAL_NAME = "CIM Internal Service Bearer"
 
 FORBIDDEN_RUNTIME_KEYS = frozenset({"meta", "versionId", "activeVersionId", "shared"})
-FORBIDDEN_CREDENTIAL_KEYS = frozenset({"data", "secret", "token", "password", "apiKey", "value"})
+FORBIDDEN_CREDENTIAL_KEYS = frozenset(
+    {"data", "secret", "token", "password", "apiKey", "value"}
+)
 
 # Explicit sample placeholders allowed in repo templates/docs/defaults
 ALLOWED_SAMPLE_BEARER_TOKENS = frozenset(
@@ -65,8 +68,12 @@ VENDOR_SECRET_RE = re.compile(
     r"\b(?:sk_live_[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
     r"xox[bpoas]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z\-_]{35})\b"
 )
-JWT_TOKEN_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
-AUTH_HEADER_BEARER_RE = re.compile(r"Authorization[\"'\s:=]+Bearer\s+([^\s\"'`<>]+)", re.IGNORECASE)
+JWT_TOKEN_RE = re.compile(
+    r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"
+)
+AUTH_HEADER_BEARER_RE = re.compile(
+    r"Authorization[\"'\s:=]+Bearer\s+([^\s\"'`<>]+)", re.IGNORECASE
+)
 INLINE_BEARER_TOKEN_RE = re.compile(r"\bBearer\s+([A-Za-z0-9._~+/=-]{12,})")
 DSN_WITH_PASSWORD_RE = re.compile(r"postgresql(?:\+psycopg)?://[^/\s:@]+:([^@\s]+)@")
 
@@ -112,7 +119,9 @@ def verify_workflow_exports(repo_root: Path = ROOT) -> list[str]:
         if not isinstance(data.get("name"), str) or not data["name"].strip():
             errors.append(f"workflows/{filename}: missing non-empty workflow name")
         if data.get("active") is not False:
-            errors.append(f"workflows/{filename}: exported workflow must have active=false")
+            errors.append(
+                f"workflows/{filename}: exported workflow must have active=false"
+            )
         if not isinstance(data.get("nodes"), list) or not data["nodes"]:
             errors.append(f"workflows/{filename}: missing nodes array")
         if not isinstance(data.get("connections"), dict):
@@ -122,13 +131,17 @@ def verify_workflow_exports(repo_root: Path = ROOT) -> list[str]:
 
         for runtime_key in FORBIDDEN_RUNTIME_KEYS:
             if runtime_key in data:
-                errors.append(f"workflows/{filename}: contains runtime export key {runtime_key!r}")
+                errors.append(
+                    f"workflows/{filename}: contains runtime export key {runtime_key!r}"
+                )
 
         # Ensure pinData never leaks real emails or real HMAC signatures
         pin_data = data.get("pinData") or {}
         pin_serialized = json.dumps(pin_data)
         if "@gmail.com" in pin_serialized or "@usth.edu.vn" in pin_serialized:
-            errors.append(f"workflows/{filename}: pinData contains non-demo email domain")
+            errors.append(
+                f"workflows/{filename}: pinData contains non-demo email domain"
+            )
 
         has_expected_cred = False
         for node in data.get("nodes", []):
@@ -136,7 +149,9 @@ def verify_workflow_exports(repo_root: Path = ROOT) -> list[str]:
             params = node.get("parameters") or {}
 
             # Check no hardcoded Authorization header inside node parameters
-            header_params = (params.get("headerParameters") or {}).get("parameters") or []
+            header_params = (params.get("headerParameters") or {}).get(
+                "parameters"
+            ) or []
             for header in header_params:
                 if str(header.get("name", "")).lower() == "authorization":
                     errors.append(
@@ -201,7 +216,9 @@ def _scan_text_for_real_secrets(rel_path: str, text: str) -> list[str]:
     for match in AUTH_HEADER_BEARER_RE.finditer(text):
         token = match.group(1).rstrip(".,;)")
         if not _is_allowed_bearer_placeholder(token):
-            errors.append(f"{rel_path}: contains non-placeholder Authorization Bearer token")
+            errors.append(
+                f"{rel_path}: contains non-placeholder Authorization Bearer token"
+            )
 
     for match in INLINE_BEARER_TOKEN_RE.finditer(text):
         token = match.group(1)
@@ -210,12 +227,18 @@ def _scan_text_for_real_secrets(rel_path: str, text: str) -> list[str]:
         # Require digits or token punctuation so prose like "Bearer Authentication" is ignored
         if not re.search(r"[0-9._~+/=-]", token):
             continue
-        errors.append(f"{rel_path}: contains non-placeholder Bearer token {token[:8]}...")
+        errors.append(
+            f"{rel_path}: contains non-placeholder Bearer token {token[:8]}..."
+        )
 
     for match in DSN_WITH_PASSWORD_RE.finditer(text):
         password = match.group(1)
-        if not password.startswith(ENV_PLACEHOLDER_PREFIXES) and not password.startswith("${"):
-            errors.append(f"{rel_path}: PostgreSQL DSN contains non-placeholder password")
+        if not password.startswith(
+            ENV_PLACEHOLDER_PREFIXES
+        ) and not password.startswith("${"):
+            errors.append(
+                f"{rel_path}: PostgreSQL DSN contains non-placeholder password"
+            )
 
     return errors
 
@@ -225,19 +248,25 @@ def _verify_env_template(rel_path: str, path: Path) -> list[str]:
         return []
 
     errors: list[str] = []
-    for lineno, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for lineno, raw_line in enumerate(
+        path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, val = line.split("=", 1)
         key = key.strip()
         val = val.strip()
-        if key in REQUIRED_ENV_PLACEHOLDER_KEYS and not val.startswith(ENV_PLACEHOLDER_PREFIXES):
+        if key in REQUIRED_ENV_PLACEHOLDER_KEYS and not val.startswith(
+            ENV_PLACEHOLDER_PREFIXES
+        ):
             errors.append(
                 f"{rel_path}:{lineno}: {key} must use a placeholder (replace-with-*), got value"
             )
 
-    errors.extend(_scan_text_for_real_secrets(rel_path, path.read_text(encoding="utf-8")))
+    errors.extend(
+        _scan_text_for_real_secrets(rel_path, path.read_text(encoding="utf-8"))
+    )
     return errors
 
 
@@ -248,7 +277,9 @@ def audit_handover_secrets(repo_root: Path = ROOT) -> list[str]:
     # 1. Sample env templates must use placeholders only
     errors.extend(_verify_env_template(".env.example", repo_root / ".env.example"))
     errors.extend(
-        _verify_env_template("backend/.env.example", repo_root / "backend" / ".env.example")
+        _verify_env_template(
+            "backend/.env.example", repo_root / "backend" / ".env.example"
+        )
     )
 
     # 2. Scan all N5 source, workflow, doc, and script files
@@ -258,7 +289,9 @@ def audit_handover_secrets(repo_root: Path = ROOT) -> list[str]:
     scan_paths.extend(sorted((repo_root / "docs").glob("n5-*.md")))
     scan_paths.append(repo_root / "workflows" / "README.md")
     scan_paths.append(repo_root / "scripts" / "send-signed-event.py")
-    scan_paths.extend(sorted((repo_root / "backend" / "app" / "automation").glob("*.py")))
+    scan_paths.extend(
+        sorted((repo_root / "backend" / "app" / "automation").glob("*.py"))
+    )
 
     for path in scan_paths:
         if not path.exists():
@@ -268,10 +301,16 @@ def audit_handover_secrets(repo_root: Path = ROOT) -> list[str]:
         errors.extend(_scan_text_for_real_secrets(rel, text))
 
     # 3. Verify tracked .env files do not exist in git index
-    for forbidden_env in (".env", "backend/.env", "frontend/.env"):
-        # Only flag if accidentally checked in via workflows/docs — runtime local .env is gitignored
-        if forbidden_env == ".env":
-            continue
+    if (repo_root / ".git").exists():
+        result = subprocess.run(
+            ["git", "ls-files", "--", ".env", "backend/.env", "frontend/.env"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        for tracked_env in result.stdout.splitlines():
+            errors.append(f"Runtime environment file tracked in Git: {tracked_env}")
 
     return errors
 

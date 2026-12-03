@@ -150,9 +150,11 @@ def test_first_assignment_persists_full_transaction(case):
     assert result.incident.department_id == case.target
     assert result.incident.assigned_handler_id == UUID(case.users["target_handler"].user_id)
     assert result.incident.acknowledged_at is None
-    assert counts(case) == [1, 1, 1, 1]
+    assert counts(case) == [1, 1, 1, 2]
     assert case.session.get(Assignment, result.history_id).reason == request(case).reason
-    event = case.session.scalar(sa.select(OutboxEvent))
+    event = case.session.scalar(
+        sa.select(OutboxEvent).where(OutboxEvent.event_type == "incident.assigned")
+    )
     assert event.event_type == "incident.assigned" and event.status == "pending"
     assert "reason" not in event.payload and "description" not in event.payload
     assert result.incident.acknowledgment_deadline_at.replace(tzinfo=UTC) == (
@@ -269,7 +271,7 @@ def test_repeated_expected_version_is_rejected(case):
     assign(case)
     with pytest.raises(WorkflowViolation) as error:
         assign(case, principal=case.users["admin"])
-    assert error.value.code == "version_conflict" and counts(case) == [1, 1, 1, 1]
+    assert error.value.code == "version_conflict" and counts(case) == [1, 1, 1, 2]
 
 
 def test_outbox_failure_rolls_back_everything(case, monkeypatch):
