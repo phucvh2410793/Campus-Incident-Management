@@ -85,4 +85,40 @@ Lệnh verify so số incident, ID attachment, storage key, kích thước và S
 
 ## W12: bàn giao N2
 
-Chạy lại toàn bộ test backend, `ruff check`, `ruff format --check`, `alembic check` và luồng reporter thật sau khi N6 thay mock bằng API. Khi N3/N4/N5 merge W8–W12, kiểm lại quyền, trạng thái, history và outbox trên bản `main` mới. Chỉ đóng băng API khi luồng tạo → upload → bổ sung → xem lại chạy với DB thật.
+Đã nghiệm thu ngày 03/12/2026 trên bản tích hợp `fe95321`, dùng PostgreSQL 17.9,
+backend FastAPI và frontend Vite. Database và thư mục evidence kiểm thử tách khỏi
+môi trường chính; n8n/worker không chạy trong ca kiểm tra tiếp nhận offline.
+
+| Nội dung | Kết quả |
+| --- | --- |
+| Migration trên PostgreSQL sạch và `alembic check` | Đạt, schema khớp model |
+| Toàn bộ backend, gồm 61 test trực tiếp N2 | 682 pass, 16 warning, không skip |
+| Ruff và format của incident/evidence | Đạt |
+| Reporter đăng nhập trên trình duyệt, nguồn API thật | Đạt |
+| Tạo rò nước → upload PDF → mở chi tiết → bổ sung thông tin | Đạt; version 1 → 2 → 3 |
+| Tạo ba loại MVP qua HTTP thật từ fixture chung | Cả ba trả 201 |
+| Backend vẫn nhận báo cáo khi automation không chạy | Đạt |
+| Frontend test adapter reporter W8/W9, build và lint | Đạt; lint còn warning React |
+| Dump PostgreSQL, copy evidence sang thư mục khác, restore vào DB khác | Đạt |
+| Inventory sau restore | Một incident và một evidence khớp ID, kích thước và SHA-256 |
+| Đăng nhập và đọc dữ liệu qua API trên DB đã restore | Đạt; version 3, public supplement history giữ nguyên |
+| Download evidence sau restore | HTTP 200, Content-Disposition attachment, bytes có SHA-256 khớp file gốc |
+
+Luồng trình duyệt được kiểm tra cho rò nước có file và bổ sung thông tin. Hai loại
+nguy hiểm điện/phishing được kiểm tra thêm bằng HTTP thật và test schema/API;
+đây không phải bằng chứng nghiệm thu toàn bộ giao diện N6/N7.
+
+N2 giữ nguyên API đã nghiệm thu. Khi thay đổi auth, rule, workflow hoặc automation,
+chạy lại regression N2 trên database riêng trước khi merge. Warning deprecation
+của bộ test và warning React không làm các ca trên thất bại.
+
+### Kiểm tra lại trước khi bàn giao
+
+1. Dựng database sạch, chạy migration và seed tài khoản theo `development.md`.
+2. Chạy các test W10 nêu trên; dùng `TEST_DATABASE_URL` riêng, không trỏ DB demo.
+3. Đăng nhập reporter với nguồn API thật; tạo, upload, bổ sung, tải lại trang và
+   kiểm tra version/history. Dùng ba fixture MVP để kiểm tra ba category.
+4. Làm backup/restore theo W11; xác minh inventory, đăng nhập lại và tải file từ
+   database đã restore. Giữ DB dump và evidence cùng một bộ backup.
+5. Dừng môi trường kiểm thử sau khi ghi nhận kết quả; không commit dữ liệu,
+   mật khẩu, file dump hoặc inventory riêng tư vào repo.
