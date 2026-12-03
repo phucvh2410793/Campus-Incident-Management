@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
@@ -8,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_valid
 class EventType(StrEnum):
     """Event types supported by CIM event envelope (docs/api-contract.md section 6)."""
 
+    INCIDENT_STATE_CHANGED = "incident.state_changed"
     INCIDENT_REPORTED = "incident.reported"
     INCIDENT_ASSIGNED = "incident.assigned"
     INCIDENT_PRIORITY_CHANGED = "incident.priority_changed"
@@ -28,6 +30,10 @@ class EventEnvelope(BaseModel):
         extra="forbid",
         frozen=True,
         populate_by_name=True,
+    )
+
+    public_state: Literal["assigned", "in_progress", "resolved", "closed"] | None = Field(
+        default=None, exclude=True
     )
 
     event_id: uuid.UUID = Field(

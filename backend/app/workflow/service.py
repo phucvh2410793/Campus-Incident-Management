@@ -29,6 +29,21 @@ from app.workflow.repository import WorkflowRepository
 from app.workflow.schemas import AssignmentIncident, AssignmentResponse
 
 
+def publish_public_state(
+    session: Session, incident: Incident, request_id: UUID, now: datetime
+) -> None:
+    from app.automation.models import OutboxEvent
+
+    event = OutboxEventPublisher(session).create_and_publish(
+        EventType.INCIDENT_STATE_CHANGED,
+        incident.id,
+        request_id,
+        occurred_at=now,
+    )
+    record = session.get(OutboxEvent, event.event_id)
+    record.payload = {**record.payload, "public_state": incident.status}
+
+
 def assignment_snapshot(incident: Incident) -> dict:
     return {
         "status": incident.status,
@@ -154,6 +169,8 @@ class AssignmentService:
                     )
                 )
             self.session.refresh(incident)
+            if "status" in before and before["status"] != incident.status:
+                publish_public_state(self.session, incident, request_id, now)
             repository.add_audit(
                 AuditLog(
                     incident_id=incident_id,
@@ -249,6 +266,8 @@ class AcknowledgmentService:
             repository = WorkflowRepository(self.session)
             repository.add_history(history)
             self.session.refresh(incident)
+            if "status" in before and before["status"] != incident.status:
+                publish_public_state(self.session, incident, request_id, now)
             repository.add_audit(
                 AuditLog(
                     incident_id=incident_id,
@@ -329,6 +348,8 @@ class PriorityChangeService:
                 raise WorkflowViolation("version_conflict", 409)
 
             self.session.refresh(incident)
+            if "status" in before and before["status"] != incident.status:
+                publish_public_state(self.session, incident, request_id, now)
 
             WorkflowRepository(self.session).add_audit(
                 AuditLog(
@@ -419,6 +440,8 @@ class TransitionService:
             repository = WorkflowRepository(self.session)
             repository.add_history(history)
             self.session.refresh(incident)
+            if "status" in before and before["status"] != incident.status:
+                publish_public_state(self.session, incident, request_id, now)
             repository.add_audit(
                 AuditLog(
                     incident_id=incident_id,
@@ -508,6 +531,8 @@ class DispositionService:
             repository = WorkflowRepository(self.session)
             repository.add_history(history)
             self.session.refresh(incident)
+            if "status" in before and before["status"] != incident.status:
+                publish_public_state(self.session, incident, request_id, now)
             after = assignment_snapshot(incident)
             after["disposition"] = payload.kind
             after["duplicate_of_id"] = (

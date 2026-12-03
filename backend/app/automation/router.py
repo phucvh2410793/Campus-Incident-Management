@@ -436,6 +436,41 @@ def evaluate_internal_event(
             detail=f"Outbox event with ID '{event_id}' not found",
         )
 
+    if database_event and record.event_type == "incident.state_changed":
+        from app.incidents.models import Incident
+        from app.models import User
+
+        incident = db.get(Incident, incident_id)
+        if incident is None:
+            raise HTTPException(status_code=404, detail="Incident not found")
+        reporter = db.get(User, incident.reporter_id)
+        if reporter is None:
+            raise HTTPException(status_code=404, detail="Reporter not found")
+        public_state = (record.payload or {}).get("public_state")
+        if public_state is None:
+            raise HTTPException(status_code=422, detail="Public state snapshot missing")
+        email = build_public_state_notification(
+            incident.id,
+            reporter.id,
+            reporter.email,
+            public_state,
+            updated_at=record.occurred_at,
+        )
+        dispatch_notification_task(db, event_id, email)
+        db.commit()
+        return EvaluateResponse(
+            incident_id=incident.id,
+            status=public_state,
+            severity=incident.severity or "medium",
+            priority=(incident.priority or "p2").upper(),
+            department_id=incident.department_id or uuid.UUID(int=0),
+            rule_id="public-state-notification",
+            rule_version=1,
+            reason="Public status notification processed",
+            triage_required=incident.triage_required,
+            incident_version=incident.version,
+        )
+
     # 2. Check cached evaluation for idempotency
     if not database_event and event_id in _IN_MEMORY_EVALUATIONS:
         cached = _IN_MEMORY_EVALUATIONS[event_id]
@@ -458,9 +493,7 @@ def evaluate_internal_event(
             else:
                 incident = db.get(Incident, incident_id)
             if incident is None and database_event:
-                raise HTTPException(
-                    status_code=404, detail="Incident for outbox event not found"
-                )
+                raise HTTPException(status_code=404, detail="Incident for outbox event not found")
             if incident is not None:
                 rule_res = evaluate_incident(incident.category, incident.answers or {})
 
@@ -797,8 +830,9 @@ def dispatch_test_notification_endpoint(
         )
 
     # 2. Configure simulated outcome if requested
-    custom_sender = DemoEmailSender()
+    custom_sender = None
     if payload.simulate_outcome is not None:
+        custom_sender = DemoEmailSender()
         custom_sender.set_next_outcome(payload.simulate_outcome)
 
     if db is not None:

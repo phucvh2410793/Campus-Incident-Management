@@ -193,3 +193,15 @@ Tài liệu [docs/n5-runbook.md](../docs/n5-runbook.md) cung cấp hướng dẫ
 - Kiểm tra hàng chờ lỗi (Dead-Letter Queue) qua API `/internal/events/failed`, `/internal/dead-letter/summary` và Worker CLI `--list-failed`, `--list-notifications`.
 - Quy trình phục hồi sau khi worker crash (`--recover`) và retry có lý do bắt buộc (`--retry-event`, `--retry-notification` kèm `--reason`).
 - Kịch bản kiểm thử nghiệm thu mẫu: Test email giả lập, gửi signed event giả lập, mô phỏng n8n down và kích hoạt SLA check.
+
+---
+
+## 8. Kiểm tra Xuất Workflow và Secrets Bàn Giao (N5 W12)
+
+Trước khi đóng băng và bàn giao, chạy script kiểm tra tự động để bảo đảm toàn bộ workflow trong `workflows/*.json` không chứa runtime ID, credential thật hay `active: true`:
+
+```powershell
+backend\.venv\Scripts\python.exe scripts\verify-n5-handover.py
+```
+
+Bộ regression W12 cho T13–T15, email safety, SLA job và vệ sinh secrets nằm tại `backend/tests/test_automation_w12_regression.py`.

@@ -269,3 +269,13 @@ Backend đánh giá rule và kiểm tra quyền/trạng thái; n8n chỉ điều
 6. Reporter đổi UUID incident/file của người khác: 404 không lộ nội dung; manager khác bộ phận cũng 404. User có thể xem incident nhưng không được đóng nhận 403.
 
 Các ca T01–T18 ở [kế hoạch kiểm thử](test-plan.md). Test API cần đối chiếu response thực với contract và OpenAPI, nhất là lỗi, idempotency, quyền theo bản ghi và transaction DB/outbox.
+
+
+### Public status event extension
+
+`incident.state_changed` uses the signed event envelope with an additional
+`public_state` snapshot (`assigned`, `in_progress`, `resolved`, or `closed`).
+The event is committed atomically with the public status change. Its evaluator
+notifies the incident reporter using the stored snapshot and notification
+idempotency key; it does not re-run classification. No internal note, file,
+resolution text or recipient address is included in the webhook envelope.

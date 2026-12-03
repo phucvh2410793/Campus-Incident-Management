@@ -10,10 +10,14 @@ Implements:
 
 from __future__ import annotations
 
+import os
 import re
+import smtplib
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from email.message import EmailMessage
+from email.utils import make_msgid
 from enum import StrEnum
 from typing import Literal
 
@@ -50,7 +54,12 @@ PROHIBITED_SECRET_PATTERNS = [
     re.compile(r"refresh_token", re.IGNORECASE),
     re.compile(r"client_secret", re.IGNORECASE),
     re.compile(r"WEBHOOK_HMAC_SECRET", re.IGNORECASE),
+    re.compile(r"CIM_INTERNAL_SERVICE_BEARER_TOKENS", re.IGNORECASE),
+    re.compile(r"N8N_ENCRYPTION_KEY", re.IGNORECASE),
     re.compile(r"argon2", re.IGNORECASE),
+    re.compile(r"-----BEGIN\s+[A-Z0-9 ]*PRIVATE KEY-----"),
+    re.compile(r"postgresql(?:\+psycopg)?://[^/\s:@]+:[^@\s]+@", re.IGNORECASE),
+    re.compile(r"\bapi[_-]?key\s*[:=]", re.IGNORECASE),
 ]
 
 PROHIBITED_FILE_PATTERNS = [
@@ -97,10 +106,20 @@ def validate_notification_safety(email: NotificationEmail) -> None:
     """Enforce strict security policy on notification email content.
 
     Rules (docs/business-requirements.md & docs/api-contract.md):
+    - NO CRLF header injection in recipient_email or subject.
     - NO raw secrets (passwords, session bearer tokens, API credentials, HMAC secrets).
     - NO file attachments, file binary payloads, base64 data, or signed file download URLs.
     - NO internal notes, staff-only comments, or triage internal notes.
     """
+    if "\r" in email.recipient_email or "\n" in email.recipient_email:
+        raise NotificationSecurityError(
+            "Prohibited newline character detected in notification recipient_email"
+        )
+    if "\r" in email.subject or "\n" in email.subject:
+        raise NotificationSecurityError(
+            "Prohibited newline character detected in notification subject"
+        )
+
     targets = [email.subject, email.body_text, email.link]
     if email.body_html:
         targets.append(email.body_html)
@@ -323,9 +342,7 @@ def build_public_state_notification(
     clean_state = new_state.lower().strip()
     if clean_state not in VALID_PUBLIC_STATES:
         allowed = list(VALID_PUBLIC_STATES.keys())
-        raise ValueError(
-            f"Invalid public state: '{new_state}'. Allowed public states: {allowed}"
-        )
+        raise ValueError(f"Invalid public state: '{new_state}'. Allowed public states: {allowed}")
 
     short_id = str(incident_id)[:8]
     state_display = VALID_PUBLIC_STATES[clean_state]
@@ -443,6 +460,37 @@ class DemoEmailSender:
 demo_email_sender = DemoEmailSender()
 
 
+class SmtpTestEmailSender:
+    """Send to a configured SMTP capture server for demo verification."""
+
+    def send(self, email: NotificationEmail) -> EmailDispatchResult:
+        validate_notification_safety(email)
+        message = EmailMessage()
+        message["From"] = "notifications@demo.invalid"
+        message["To"] = email.recipient_email
+        message["Subject"] = email.subject
+        message["Message-ID"] = make_msgid(domain="demo.invalid")
+        message.set_content(email.body_text)
+        try:
+            smtp = smtplib.SMTP(
+                os.environ["CIM_SMTP_HOST"], int(os.getenv("CIM_SMTP_PORT", "1025")), timeout=10
+            )
+        except OSError, smtplib.SMTPException:
+            return EmailDispatchResult(
+                status="failed", error_message="Test SMTP unavailable before sending"
+            )
+        try:
+            with smtp:
+                smtp.send_message(message)
+            return EmailDispatchResult(
+                status="sent", provider_message_id=str(message["Message-ID"])
+            )
+        except OSError, smtplib.SMTPException:
+            return EmailDispatchResult(
+                status="uncertain", error_message="Test SMTP delivery outcome unknown"
+            )
+
+
 def dispatch_notification_task(
     db: Session,
     event_id: uuid.UUID,
@@ -476,7 +524,9 @@ def dispatch_notification_task(
         )
         return notification, existing_result, False
 
-    active_sender = sender or demo_email_sender
+    active_sender = sender or (
+        SmtpTestEmailSender() if os.getenv("CIM_SMTP_HOST") else demo_email_sender
+    )
     try:
         dispatch_result = active_sender.send(email)
     except Exception as exc:  # noqa: BLE001
