@@ -31,6 +31,8 @@ from app.workflow.contracts import (
     WorkflowViolation,
 )
 from app.workflow.models import Assignment, AuditLog, StatusHistory
+from app.sla.models import Escalation
+from app.sla.service import SlaEscalationService
 from app.workflow.service import (
     AcknowledgmentService,
     AssignmentService,
@@ -304,3 +306,74 @@ def test_concurrent_mixed_commands_second_sees_new_version(pg_case):
     assert incident.status in {"resolved", "closed"}
     assert incident.version == 2
     assert (history, audit) == (1, 1)
+
+
+
+def test_concurrent_sla_jobs_create_only_one_escalation(pg_case):
+    """Two scheduler workers must not create duplicate escalation rows/events."""
+    set_status(
+        pg_case,
+        "assigned",
+        acknowledged_at=None,
+        acknowledgment_deadline_at=NOW - timedelta(minutes=1),
+    )
+
+    def run_sla(session):
+        return SlaEscalationService(session).check(now=NOW)
+
+    ok, conflicts = run_concurrent(pg_case, [run_sla, run_sla])
+    assert len(ok) == 2
+    assert conflicts == []
+    assert sum(created for _checked, created in ok) == 1
+
+    with pg_case.factory() as session:
+        escalation_count = session.scalar(
+            sa.select(sa.func.count())
+            .select_from(Escalation)
+            .where(Escalation.incident_id == pg_case.incident_id)
+        )
+        event_count = session.scalar(
+            sa.select(sa.func.count())
+            .select_from(OutboxEvent)
+            .where(OutboxEvent.incident_id == pg_case.incident_id)
+        )
+        incident = session.get(Incident, pg_case.incident_id)
+        assert escalation_count == 1
+        assert event_count == 1
+        assert incident.escalation_level == 1
+
+
+def test_acknowledgment_racing_sla_job_never_duplicates_escalation(pg_case):
+    """Whichever transaction obtains the incident row first wins the SLA race."""
+    set_status(
+        pg_case,
+        "assigned",
+        acknowledged_at=None,
+        acknowledgment_deadline_at=NOW - timedelta(minutes=1),
+    )
+
+    def acknowledge(session):
+        return AcknowledgmentService(session).acknowledge(
+            pg_case.users["handler"],
+            pg_case.incident_id,
+            AcknowledgeRequest(expected_version=1),
+            request_id=uuid4(),
+        )
+
+    def run_sla(session):
+        return SlaEscalationService(session).check(now=NOW)
+
+    ok, conflicts = run_concurrent(pg_case, [acknowledge, run_sla])
+    assert len(ok) == 2
+    assert conflicts == []
+
+    with pg_case.factory() as session:
+        incident = session.get(Incident, pg_case.incident_id)
+        escalation_count = session.scalar(
+            sa.select(sa.func.count())
+            .select_from(Escalation)
+            .where(Escalation.incident_id == pg_case.incident_id)
+        )
+        assert incident.acknowledged_at is not None
+        assert escalation_count in (0, 1)
+        assert incident.escalation_level == escalation_count
