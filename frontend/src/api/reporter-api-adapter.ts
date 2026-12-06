@@ -268,28 +268,24 @@ export class ReporterApiAdapter {
     params: ReporterIncidentParams = {}
   ): Promise<PaginatedResult<IncidentSummary>> {
     if (this.mode === 'real') {
-      try {
-        const query = new URLSearchParams()
-        if (params.limit) query.set('limit', String(params.limit))
-        if (params.cursor) query.set('cursor', params.cursor)
-        if (params.status) query.set('status', params.status)
-        if (params.category) query.set('category', params.category)
-        query.set('reporter_id', reporterId)
+      const query = new URLSearchParams()
+      if (params.limit) query.set('limit', String(params.limit))
+      if (params.cursor) query.set('cursor', params.cursor)
+      if (params.status) query.set('status', params.status)
+      if (params.category) query.set('category', params.category)
+      query.set('reporter_id', reporterId)
 
-        const res = await fetch(`${this.baseUrl}/incidents?${query.toString()}`, {
-          method: 'GET',
-          headers: this.authHeaders(),
-        })
+      const res = await fetch(`${this.baseUrl}/incidents?${query.toString()}`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
 
-        if (!res.ok) await this.handleFetchError(res)
-        const data = await res.json()
-        return {
-          items: data.items || [],
-          next_cursor: data.next_cursor || null,
-          total: data.items?.length || 0,
-        }
-      } catch (err) {
-        throw err
+      if (!res.ok) await this.handleFetchError(res)
+      const data = await res.json()
+      return {
+        items: data.items || [],
+        next_cursor: data.next_cursor || null,
+        total: data.items?.length || 0,
       }
     }
 
@@ -319,18 +315,14 @@ export class ReporterApiAdapter {
    */
   async getPublicHistory(id: string, reporterId: string): Promise<HistoryItem[]> {
     if (this.mode === 'real') {
-      try {
-        const res = await fetch(`${this.baseUrl}/incidents/${id}/history`, {
-          method: 'GET',
-          headers: this.authHeaders(),
-        })
+      const res = await fetch(`${this.baseUrl}/incidents/${id}/history`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
 
-        if (!res.ok) await this.handleFetchError(res)
-        const data = await res.json()
-        return Array.isArray(data) ? data : data.items || []
-      } catch (err) {
-        throw err
-      }
+      if (!res.ok) await this.handleFetchError(res)
+      const data = await res.json()
+      return Array.isArray(data) ? data : data.items || []
     }
 
     return mockN6ReporterApi.getPublicHistory(id, reporterId)
@@ -366,18 +358,14 @@ export class ReporterApiAdapter {
    */
   async getAttachments(id: string, reporterId: string): Promise<AttachmentSummary[]> {
     if (this.mode === 'real') {
-      try {
-        const res = await fetch(`${this.baseUrl}/incidents/${id}/attachments`, {
-          method: 'GET',
-          headers: this.authHeaders(),
-        })
+      const res = await fetch(`${this.baseUrl}/incidents/${id}/attachments`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
 
-        if (!res.ok) await this.handleFetchError(res)
-        const data = await res.json()
-        return Array.isArray(data) ? data : data.items || []
-      } catch (err) {
-        throw err
-      }
+      if (!res.ok) await this.handleFetchError(res)
+      const data = await res.json()
+      return Array.isArray(data) ? data : data.items || []
     }
 
     return mockN6ReporterApi.getAttachments(id, reporterId)
