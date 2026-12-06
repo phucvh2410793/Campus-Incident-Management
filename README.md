@@ -4,7 +4,7 @@ Campus Incident Management là dự án nhóm xây dựng nền tảng web tiế
 
 Tên đề tài trong proposal: **Campus Incident Management**. Chuyên ngành: **Cyber Security**, University of Science and Technology of Hanoi (USTH).
 
-> **Trạng thái hiện tại:** Các nhánh công việc W6–W7 của N1–N7 đã được merge. Backend có xác thực và phân quyền, API incident/bằng chứng, phân loại/SLA, vòng đời xử lý, audit và thông báo qua outbox. Frontend có luồng người báo và nhân viên, gồm form báo cáo, timeline và dashboard demo; một số màn hình vẫn dùng mock API, chưa nối hoàn toàn với backend thật.
+> **Trạng thái hiện tại:** Mã nguồn đã tích hợp các nhánh công việc đến W12. Backend có xác thực và phân quyền, API incident/bằng chứng, phân loại/SLA, vòng đời xử lý, audit và thông báo qua outbox. Frontend dùng giao diện trong `frontend/src/modern`, kết nối API thật qua adapter và có chế độ mock riêng để demo offline.
 
 ## Tài liệu dự án
 
@@ -200,7 +200,7 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-docker.ps1
 | Database readiness | http://localhost:8000/api/v1/health/ready |
 | n8n | http://localhost:5678 |
 
-PostgreSQL được truy cập trên máy qua `localhost:15432`; cổng trong mạng Docker vẫn là `5432`. Có thể đổi cổng máy qua `POSTGRES_PORT` trong `.env`. Compose tự chạy migration trước backend. Truy cập n8n lần đầu để tạo owner account. Tài khoản demo N1 được tạo bằng lệnh seed riêng trong [hướng dẫn phát triển](docs/development.md#seed-tài-khoản-demo-n1); các màn hình N6–N7 vẫn dùng mock API cho các luồng chưa nối backend thật.
+PostgreSQL được truy cập trên máy qua `localhost:15432`; cổng trong mạng Docker vẫn là `5432`. Có thể đổi cổng máy qua `POSTGRES_PORT` trong `.env`. Compose tự chạy migration trước backend. Truy cập n8n lần đầu để tạo owner account. Tài khoản demo N1 được tạo bằng lệnh seed riêng trong [hướng dẫn phát triển](docs/development.md#seed-tài-khoản-demo-n1); N6–N7 dùng API thật theo cấu hình mặc định; chế độ mock dành riêng cho demo offline.
 
 Migration N2-W2 chạy sau identity/session. Có thể seed 30 incident giả để thử phân trang sau khi đã tạo reporter demo; xem [mô hình dữ liệu và cách seed](docs/incident-data-model.md#migration-và-seed-w2).
 
@@ -211,6 +211,7 @@ Xem [hướng dẫn phát triển](docs/development.md) để chạy frontend/ba
 ```powershell
 # Từ frontend/
 npm ci
+npm test
 npm run lint
 npm run build
 
@@ -258,5 +259,3 @@ Dùng bộ tình huống có kết quả kỳ vọng được thống nhất tr�
 - [Vite Getting Started](https://vite.dev/guide/)
 - [FastAPI trong Docker](https://fastapi.tiangolo.com/deployment/docker/)
 - [n8n Docker installation](https://docs.n8n.io/deploy/host-n8n/install-options/install-with-docker.md)
-
-=======

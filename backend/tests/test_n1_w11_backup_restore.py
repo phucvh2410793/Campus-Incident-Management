@@ -31,6 +31,8 @@ from scripts.restore_db import restore_database
 from scripts.verify_restore import verify_database_restore
 
 CLEAN_TEST_DB_NAME = "campus_incident_restore_test"
+
+
 @pytest.fixture(scope="module")
 def clean_postgres_db():
     """Create a completely clean PostgreSQL database and drop it when done."""

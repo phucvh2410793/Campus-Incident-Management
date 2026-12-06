@@ -1,4 +1,5 @@
 import { HistoryDetails } from './HistoryDetails.tsx'
+import { AttachmentList } from './AttachmentList.tsx'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import {
   AlertCircle,
@@ -1165,14 +1166,7 @@ function ReporterDetail({
 
               <h3>Tệp đính kèm ({files.length})</h3>
               {files.length ? (
-                <div className="m-files">
-                  {files.map((file) => (
-                    <div key={file.id}>
-                      <FileText size={17} />
-                      {file.original_name}
-                    </div>
-                  ))}
-                </div>
+                <AttachmentList incidentId={detail.id} files={files} />
               ) : (
                 <p className="m-muted">Chưa có tệp đính kèm nào được tải lên.</p>
               )}

@@ -51,13 +51,11 @@ async function runTests() {
     }
 
     let capturedLoginBody: any = null
-    let capturedHeaders: any = null
 
     globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.includes('/api/v1/auth/login')) {
         capturedLoginBody = JSON.parse(String(init?.body))
-        capturedHeaders = init?.headers
         return new Response(JSON.stringify(mockSuccessResponse), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
