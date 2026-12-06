@@ -59,18 +59,31 @@ export function StaffWorkspace({
   const [status, setStatus] = useState<Status | 'all'>('all')
   const [adapterMode, setAdapterMode] = useState<AdapterMode>(() => staffApiAdapter.getMode())
 
-  const refresh = () => setRevision((value) => value + 1)
+  const refresh = () => {
+    setLoading(true)
+    setRevision((value) => value + 1)
+  }
 
   const toggleAdapterMode = () => {
     const nextMode: AdapterMode = adapterMode === 'real' ? 'mock' : 'real'
     staffApiAdapter.setMode(nextMode)
+    setSelected(null)
     setAdapterMode(nextMode)
-    refresh()
+    setLoading(true)
+    setRevision((value) => value + 1)
+  }
+
+  const resetDemo = () => {
+    demoClient.resetDemoData()
+    setSelected(null)
+    setSearch('')
+    setStatus('all')
+    setLoading(true)
+    setRevision((value) => value + 1)
   }
 
   useEffect(() => {
     let active = true
-    setLoading(true)
     demoClient
       .staffIncidents()
       .then((data) => {
@@ -127,6 +140,16 @@ export function StaffWorkspace({
             <Database size={15} />
             <span>Nguồn: {adapterMode === 'real' ? 'API Thật (DB)' : 'Mock Adapter'}</span>
           </button>
+          {adapterMode === 'mock' && (
+            <button
+              type="button"
+              className="m-button secondary"
+              onClick={resetDemo}
+              title="Đặt lại toàn bộ dữ liệu demo mẫu về trạng thái ban đầu"
+            >
+              Đặt lại demo
+            </button>
+          )}
           <button className="m-button secondary" onClick={refresh}>
             <RefreshCw size={17} /> Làm mới
           </button>
@@ -907,7 +930,7 @@ function StaffDetail({
 
                   {action !== 'resolve' && (
                     <label className="m-field">
-                      Lý do thao tác {action === 'close' ? '(tùy chọn)' : '<b>*</b>'}
+                      Lý do thao tác {action === 'close' ? '(tùy chọn)' : <b>*</b>}
                       <textarea
                         rows={3}
                         value={reason}

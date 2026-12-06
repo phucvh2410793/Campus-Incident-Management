@@ -260,4 +260,20 @@ export const demoClient = {
     if (!session) throw new Error('Yêu cầu đăng nhập trước khi xử lý kết thúc hồ sơ (Disposition).')
     return staffApiAdapter.dispositionIncident(id, input, session.user)
   },
+
+  // N7-W10 / N7-W11: Automation Outbox & Reset dữ liệu demo
+  async getOutboxEvents() {
+    if (!session) throw new Error('Yêu cầu đăng nhập trước khi xem sự kiện Automation.')
+    return staffApiAdapter.getOutboxEvents(session.user)
+  },
+
+  async retryOutboxEvent(eventId: string, reason: string) {
+    if (!session) throw new Error('Yêu cầu đăng nhập trước khi thử lại sự kiện Automation.')
+    return staffApiAdapter.retryOutboxEvent(eventId, reason, session.user)
+  },
+
+  resetDemoData(): void {
+    staffApiAdapter.resetData()
+    reporterApiAdapter.reset()
+  },
 }
