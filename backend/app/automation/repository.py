@@ -305,9 +305,7 @@ class NotificationRepository:
             updated_at=current_time,
         )
         if dialect_name == "postgresql":
-            claim = claim.on_conflict_do_nothing(
-                constraint="uq_notifications_event_kind_recipient"
-            )
+            claim = claim.on_conflict_do_nothing(constraint="uq_notifications_event_kind_recipient")
         else:
             claim = claim.on_conflict_do_nothing(
                 index_elements=["event_id", "kind", "recipient_user_id"]

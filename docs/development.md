@@ -98,6 +98,7 @@ Trước khi chạy toàn bộ pytest, tạo PostgreSQL database riêng tên
 ```powershell
 # Từ frontend/
 npm run lint
+npm test
 npm run build
 
 # Từ backend/

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { demoClient } from './src/api/demo-client.ts'
 import { MOCK_USERS } from './src/mocks/mock-users.ts'
 import { mockApi } from './src/mocks/mock-api-service.ts'
-import { matchesNavigationTab } from './src/features/staff/matchesNavigationTab.ts'
 
 async function main() {
   demoClient.setAdapterMode('mock')
@@ -31,12 +30,8 @@ async function main() {
   const all = await demoClient.staffIncidents()
   assert.ok(new Set(all.map((incident) => incident.department_id)).size > 1)
   assert.ok(Array.isArray(await demoClient.reporterIncidents()))
-  assert.equal(all.filter((incident) => matchesNavigationTab(incident, 'admin-triage')).length, 1)
-  assert.equal(all.filter((incident) => matchesNavigationTab(incident, 'admin-unassigned')).length, 2)
-  assert.equal(all.filter((incident) => matchesNavigationTab(incident, 'admin-sla')).length, 2)
-  assert.ok(all.some((incident) => incident.status === 'closed' && matchesNavigationTab(incident, 'handler-completed')))
   demoClient.logout()
-  console.log('PASS: W2 mock login/logout, in-memory session, role scope and navigation filters')
+  console.log('PASS: W2 mock login/logout, in-memory session, role scope')
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1 })

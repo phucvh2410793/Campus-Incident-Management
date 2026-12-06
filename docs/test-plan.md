@@ -60,6 +60,14 @@ Fixture độc lập T01–T06 và T10–T12 cho N2/N4/N7 ở [N3 W1](n3-fixture
 
 N6 và N7 còn chịu trách nhiệm E2E riêng cho luồng reporter và staff trong W10; W11 thử dựng sạch/khôi phục, W12 chạy regression T01–T18 trước hạn 03/01/2027. Từ 04/01 đến 12/01 chỉ ôn tập và chuẩn bị bảo vệ theo [kế hoạch](KE_HOACH_CONG_VIEC.md).
 
-## Xác minh Docker runtime
+## Chạy regression hiện tại
+
+Từ `frontend`, chạy `npm test` để tự tìm và chạy tất cả file `test-*.ts`, sau đó `npm run lint` và `npm run build`. Tên tuần trên test thể hiện thời điểm bổ sung; các test còn bảo vệ chức năng hiện tại vẫn được giữ.
+
+Giao diện đang dùng nằm trong `frontend/src/modern`. Các component, stylesheet và test riêng của giao diện cũ trong `src/features` đã được bỏ; test accessibility N7-W9 kiểm tra giao diện hiện tại. Các kiểm tra đọc mã nguồn chỉ hỗ trợ regression, không thay thế việc thử trình duyệt và thiết bị thật.
+
+Backend dùng `python -m pytest -q` sau khi migrate PostgreSQL test riêng như hướng dẫn phát triển. Giữ các test tuần trước cho auth, incident, evidence, workflow, SLA và automation vì đó là regression của hệ thống hiện tại.
+
+## Health check Docker
 
 Sau khi Compose chạy, kiểm tra health API, frontend proxy và n8n. Script `scripts/verify-docker.ps1` còn chạy `alembic check`, nên dùng đầy đủ sau migration N2 ở W2; xem [hướng dẫn phát triển](development.md). Health check không thay cho test luồng incident.

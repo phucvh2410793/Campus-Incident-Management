@@ -1,4 +1,5 @@
 import { HistoryDetails } from './HistoryDetails.tsx'
+import { AttachmentList } from './AttachmentList.tsx'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import {
   Activity,
@@ -692,14 +693,7 @@ function StaffDetail({
 
               <h3>Tệp đính kèm ({attachments.length})</h3>
               {attachments.length ? (
-                <div className="m-files">
-                  {attachments.map((file) => (
-                    <div key={file.id}>
-                      <FileText size={17} />
-                      {file.original_name}
-                    </div>
-                  ))}
-                </div>
+                <AttachmentList incidentId={detail.id} files={attachments} />
               ) : (
                 <p className="m-muted">Chưa có tệp đính kèm nào được tải lên.</p>
               )}
