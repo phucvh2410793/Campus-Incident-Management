@@ -1,91 +1,95 @@
-# N7: Tài liệu Demo Staff/Manager, Reset Dữ liệu & Bàn giao (W10–W12)
+# N7 — Staff/manager: demo và bàn giao W10–W12
 
-- **Phụ trách:** Nguyễn Nhật Quang (`N7` — Giao diện nhân viên & quản lý)
-- **Phạm vi:** 100% Frontend (`frontend/src/modern/StaffWorkspace.tsx`, `frontend/src/api/staff-api-adapter.ts`, `frontend/src/api/demo-client.ts`, bộ kiểm thử `test-n7-w10.ts` → `test-n7-w12.ts`). Không chỉnh sửa backend.
-- **Chuẩn giao diện:** Giữ nguyên kiến trúc modern UI (`evondevKit` / `ui-ux`), hỗ trợ bàn phím WAI-ARIA, nhãn Priority kèm SLA và responsive mobile ($\le 768$px).
+## Tài khoản và môi trường
 
----
+API thật dùng các tài khoản seed: `admin@demo.invalid`, `handler@demo.invalid`,
+`manager@demo.invalid`, `triage.manager@demo.invalid`. Lấy mật khẩu tương ứng từ
+`.env`; seed manager thuộc **Điện và an toàn**, handler thuộc **Cơ sở vật chất**.
+Không dùng email mock để đăng nhập API thật.
 
-## 1. Kết quả N7-W10: E2E Staff/Manager, T16 & Lỗi Quyền/Automation
+Kịch bản dự phòng: trên Vite/Compose dev, tại `/login` chọn **Demo offline (dữ liệu giả)**,
+chọn vai trò trong danh sách rồi đăng nhập không mật khẩu. Bản production build không
+có mục này. Không coi dữ liệu mock là dữ liệu được lưu trong DB thật.
 
-Bộ test tự động: `npm --prefix frontend run test:n7:w10`
+## Demo chung N6 + N7
 
-| Hạng mục kiểm thử | Kịch bản chính | Kết quả |
-| --- | --- | --- |
-| Vòng đời Staff/Manager | Hàng đợi → Triage → Assign → Acknowledge → Comment (public/internal) → Resolve → Close → Reopen | Đạt |
-| Đồng bộ UI / DB / Timeline | Trạng thái và `version` trên Queue, Detail và sự kiện mới nhất của Timeline trùng khớp 100% | Đạt |
-| Ca **T16** (Xung đột đồng thời) | 2 staff cùng chuyển trạng thái trên cùng `expected_version`; người thứ 2 nhận `409 version_conflict`, dữ liệu form được bảo lưu và tải lại đúng bản mới nhất | Đạt |
-| Lỗi quyền (**T07 / T08 / T09**) | Reporter bị `403` vào hàng đợi/outbox; Handler bị `403` khi tự đóng sự cố; Manager khác bộ phận bị `403` | Đạt |
-| Lỗi Automation (**T14 / T15**) | Chặn quyền/validation sai khi retry sự kiện Outbox lỗi (`failed`), Admin/Manager retry kèm lý do chuyển về `pending` và `attempt_count = 0` | Đạt |
+1. Reporter gửi báo cáo có câu trả lời unknown để vào triage queue, hoặc dùng ba form MVP.
+2. Admin/manager đúng phạm vi xem hàng đợi và chi tiết. Admin triage sang CSVC,
+   đặt priority có lý do, rồi phân công **Demo Handler** lấy từ danh sách backend.
+3. Handler đăng nhập, chỉ thấy việc trong quyền; acknowledge để sang in_progress,
+   ghi một comment public và một ghi chú internal.
+4. Handler nhập resolution để resolved. Admin/manager nghiệm thu và close; reopen
+   cần lý do. Reporter làm mới để xem cùng trạng thái và chỉ history public.
+5. Tạo cập nhật đồng thời để kiểm tra 409: form staff giữ resolution/reason,
+   tải version mới, cho phép xác nhận lại. Backend quyết định quyền, không chỉ UI.
+6. Dashboard **Automation và thông báo** hiển thị event/thông báo trong phạm vi quyền.
+   Chỉ admin thấy nút retry cho event failed; lý do tối thiểu 5 ký tự, có audit.
+   Notification uncertain cần kiểm tra thủ công; UI này không tự gửi lại.
 
----
+## API dùng cho trình duyệt
 
-## 2. Kịch bản Demo Trọn Luồng N6 + N7 (N7-W11)
+- `GET /api/v1/staff/handlers?department_id=...`: admin/manager; manager chỉ bộ phận mình.
+- `GET /api/v1/automation/outbox` và `/notifications`: admin/manager, giới hạn 100 bản
+  gần nhất theo quyền. Không trả raw payload, lease token, bearer hoặc email người nhận.
+- `POST /api/v1/automation/outbox/{id}/retry`: admin, chỉ failed; 202 khi nhận lại,
+  409 nếu trạng thái đã đổi; lưu lý do đã che secrets vào audit.
+- `/internal/*` vẫn dành cho service n8n. Không đặt service bearer trong frontend.
 
-Bộ test tự động: `npm --prefix frontend run test:n7:w11`
+## Reset và dựng demo
 
-### 2.1 Tài khoản sử dụng khi demo
-- **Reporter (N6):** `reporter@demo.invalid` (hoặc `tuan.lm@usth.edu.vn` ở chế độ Mock)
-- **Trưởng bộ phận CSVC (N7):** `duc.h@usth.edu.vn` (Manager)
-- **Kỹ thuật viên CSVC (N7):** `nam.pv@usth.edu.vn` (Handler)
-- **Trưởng nhóm Triage (N7):** `triage@usth.edu.vn`
-- **Quản trị viên (N7):** `admin@usth.edu.vn`
+**Đặt lại demo** chỉ hiện ở nguồn mock; reset incident/history/comments/outbox và bộ lọc.
+Hai frontend mock chạy trong memory riêng: để demo xuyên hai frontend, dùng API/DB thật.
 
-### 2.2 Thứ tự trình diễn (5 phút)
-1. **N6 (Người báo):** Đăng nhập Reporter → Tạo sự cố *Rò nước gần thiết bị điện* → Đính kèm ảnh PNG/PDF → Xem danh sách báo cáo của tôi & timeline công khai.
-2. **N7 (Tổng quan & Hàng đợi):** Đăng nhập Manager/Admin → Kiểm tra 4 thẻ số liệu Dashboard (*Tổng sự cố*, *Cần chú ý*, *Đang xử lý*, *Hoàn tất*) khớp số bản ghi trong hàng đợi.
-3. **N7 (Phân loại & Phân công):** Mở sự cố chờ Triage → Phân loại bộ phận & ấn định Priority (`P1 - Khẩn cấp (SLA: 15 phút)`) → Phân công cho kỹ thuật viên.
-4. **N7 (Tiếp nhận & Xử lý):** Đăng nhập Handler → Bấm *Xác nhận tiếp nhận xử lý* (`assigned → in_progress`, dừng đồng hồ SLA) → Gửi 1 trao đổi công khai + 1 ghi chú nội bộ → Hoàn tất xử lý kèm mô tả kết quả (`resolved`).
-5. **N7 (Nghiệm thu, Đóng & Mở lại):** Đăng nhập Manager → Nghiệm thu và *Đóng hồ sơ* (`closed`) → Trình diễn *Mở lại sự cố* (`reopen`) có lý do audit.
-6. **Xác nhận bảo mật (N6 kiểm tra lại):** Reporter chỉ thấy trao đổi công khai, tuyệt đối không thấy ghi chú nội bộ.
+Muốn DB demo sạch, tạo `.env` rồi chạy Compose project riêng khi các cổng đang trống:
 
-### 2.3 Quy trình Reset dữ liệu trước mỗi lượt demo
-- **Chế độ Mock Adapter (dự phòng trên UI):** Bấm nút **Đặt lại demo** trên thanh tiêu đề của `StaffWorkspace` (hoặc gọi `demoClient.resetDemoData()`). Toàn bộ incidents, history, comments và automation outbox quay về đúng số liệu baseline ban đầu.
-- **Chế độ API Thật (Docker Compose + PostgreSQL):**
-  ```powershell
-  docker compose down -v
-  docker compose up --build -d --wait
-  powershell -ExecutionPolicy Bypass -File scripts/verify-docker.ps1
-  ```
+```powershell
+docker compose -p cim-ui-demo up --build -d --wait
+docker compose -p cim-ui-demo --profile demo run --rm seed-demo
+```
 
----
+Để reset riêng project demo bỏ đi: `docker compose -p cim-ui-demo down -v`, sau đó
+chạy lại các lệnh trên. `-v` xóa volume demo; không thực hiện với project dữ liệu chính.
 
-## 3. Câu hỏi kiến trúc dự kiến khi bảo vệ
+## Câu hỏi kiến trúc
 
-1. **Tại sao xử lý xung đột bằng `expected_version` (OCC 409) thay vì khóa bi quan (pessimistic lock)?**
-   - Người dùng web có thể mở màn hình chi tiết hàng phút. Optimistic Concurrency Control giúp không giữ lock DB lâu, backend kiểm tra `expected_version`, nếu lệch trả HTTP `409 version_conflict`. Frontend tự động tải lại phiên bản mới nhất nhưng **bảo lưu 100% nội dung form đang nhập** để nhân viên chỉ cần xác nhận lại.
-2. **Ẩn nút trên giao diện có đủ để bảo mật phân quyền không?**
-   - Không. UI chỉ ẩn/hiện nút để tối ưu UX; mọi endpoint backend đều kiểm tra RBAC và phạm vi bộ phận độc lập. Nếu client gửi request trái phép sẽ nhận `403 Forbidden`, và giao diện đã có banner xử lý rõ ràng.
-3. **Tại sao tách `StaffApiAdapter` hỗ trợ 2 chế độ `real` và `mock`?**
-   - Adapter Pattern tách biệt hoàn toàn UI (`StaffWorkspace`) khỏi nguồn dữ liệu, giúp frontend phát triển song song với backend N1–N5 từ tuần đầu và có ngay chế độ dự phòng khi mạng/Docker gặp sự cố lúc trình diễn.
-4. **Đồng hồ SLA tiếp nhận được tính như thế nào?**
-   - Bắt đầu từ `reported_at` và chỉ dừng tại `acknowledged_at` (khi nhân viên xác nhận tiếp nhận), không dừng ở `assigned_at`. Nhãn ưu tiên hiển thị đầy đủ chữ + thời gian SLA (`P1: 15 phút`, `P2: 2 giờ`, `P3: 8 giờ`) và `aria-label`, không chỉ dựa vào màu sắc.
-5. **Nếu n8n hoặc email lỗi giữa chừng thì giao diện Staff xử lý ra sao?**
-   - Sự cố vẫn được lưu an toàn trong PostgreSQL cùng bản ghi Outbox (Transactional Outbox). Admin/Manager thấy sự kiện lỗi ở trạng thái `failed` và có thể thao tác Retry thủ công kèm lý do kiểm toán (audit reason).
+- **Ai quyết định quyền và version?** Backend kiểm role/department/assignment và OCC;
+  UI chỉ ẩn thao tác không phù hợp, hiển thị lỗi và giữ dữ liệu nhập.
+- **Vì sao không gọi internal trực tiếp?** Service token không thuộc browser. API
+  operator dùng user session và scope, retry ghi audit.
+- **Khi n8n tắt?** Incident và outbox vẫn được ghi; UI hiển thị trạng thái chờ/lỗi.
+- **Vì sao không tự retry uncertain?** Có thể thư đã đến người nhận; phải xác minh trước.
 
----
+## Kết quả N7-W10, N7-W11, N7-W12 ngày 06/12/2026
 
-## 4. Kịch bản dự phòng khi Demo (Fallback Playbook)
+Đã nghiệm thu trên trình duyệt với FastAPI/PostgreSQL thật:
+triage → assign → handler acknowledge → public/internal comment → resolve → close →
+reopen; queue/detail/history và reporter đọc cùng hồ sơ. Nội dung internal không xuất
+hiện trong reporter history. Handler không có nút close/reopen; API vẫn kiểm tra quyền.
 
-| Sự cố phát sinh khi demo | Cách xử lý nhanh trong 5 giây |
-| --- | --- |
-| Backend/Docker chưa khởi động kịp hoặc mất kết nối | Bấm nút **Nguồn: API Thật (DB)** trên góc phải màn hình để chuyển sang **Nguồn: Mock Adapter**, sau đó bấm **Đặt lại demo** để chạy trọn luồng bình thường. |
-| Dữ liệu bị thay đổi lộn xộn sau lần chạy thử | Bấm **Đặt lại demo** (ở chế độ Mock) hoặc chạy reset volume Compose (ở chế độ Real). |
-| Xảy ra lỗi `409 Conflict` khi 2 tab cùng thao tác | Trình diễn luôn đây là tính năng chống ghi đè **T16**: bản ghi tự làm mới version, nội dung đang gõ vẫn còn nguyên, bấm xác nhận lại là thành công. |
-| Trình diễn trên màn hình nhỏ / máy chiếu hẹp | Giao diện đã tối ưu responsive $\le 768$px, drawer mở full `100vw`, thao tác hoàn toàn được bằng bàn phím (`Tab`, `Enter`, `Escape`, phím mũi tên chuyển tab). |
+Đã tạo xung đột version thật giữa reporter/staff: form resolution được giữ, UI tải bản
+mới rồi xác nhận lại thành công. Event failed giả lập trong DB demo được hiển thị trên
+dashboard; admin retry có lý do đưa event về pending, attempt_count=0, audit được lưu.
+Dashboard sau làm mới khớp ba báo cáo trong DB. Offline login/reset và viewport 390px
+không tràn ngang đã kiểm tra riêng.
 
----
+Các test W10–W12 chạy bằng mock/fetch giả lập; chúng là regression adapter, không thay
+thế nghiệm thu trình duyệt/DB thật ở trên. Test backend bổ sung kiểm tra scope,
+401/403/409/422, che secrets, audit và danh sách handler thật. Chạy toàn bộ regression
+và build/lint trước khi merge. Warning React của nền chung còn được liệt kê bởi lint.
 
-## 5. Kết quả N7-W12: Regression & Đóng băng UI (Trước 04/01/2027)
+![Staff giữ resolution khi gặp 409 thật](images/n7-conflict-acceptance.jpg)
+![Automation sau retry bằng admin thật](images/n7-automation-acceptance.jpg)
 
-Bộ test tự động: `npm --prefix frontend run test:n7:w12`
+Đóng băng UI theo phạm vi W12 sau khi merge cả N6 và N7; chỉ nhận sửa lỗi chặn demo.
 
-### Các lỗi chặn demo đã phát hiện & khắc phục trước đóng băng UI:
-1. **Lỗi hiển thị HTML thô `'<b>*</b>'`** tại nhãn *"Lý do thao tác"* trong `StaffWorkspace.tsx` → Đã sửa thành JSX `<b>*</b>`.
-2. **Lỗi rơi thầm sang dữ liệu mock khi Real API trả lỗi 403/404** ở `getComments`, `getHistory`, `getAttachments` trong `staff-api-adapter.ts` → Đã sửa gọi `handleFetchError(res)` chuẩn xác và dọn sạch 5 cảnh báo `no-useless-catch`.
-3. **Lỗi giữ drawer cũ (stale ID) khi chuyển đổi chế độ `real` ↔ `mock`** trong `StaffWorkspace.tsx` → Đã tự động đóng drawer (`setSelected(null)`) khi đổi nguồn dữ liệu và sửa cảnh báo `setState` đồng bộ trong `useEffect`.
 
-### Xác nhận đóng băng UI (UI Freeze):
-- `npm --prefix frontend run build` (`tsc -b && vite build`): **PASS**
-- `npm --prefix frontend run lint` (`oxlint`): **0 errors**
-- `npm --prefix frontend run test:n7:w8` → `test:n7:w12`: **100% PASS**
+Regression cuối: 684 test backend pass (16 warning deprecation), Ruff pass. Cả hai
+nhánh có build/lint pass; các script frontend được chạy lại sau sửa lỗi. Kiểm tra
+merge-file từ base chung `4999d77` cho các file thay đổi chung không có textual
+conflict sau chuẩn hóa LF. Đây không bảo đảm không conflict nếu main tiếp tục thay đổi.
+
+
+Kiểm tra Compose cuối: project tách biệt `cim-ui-n7` dựng sạch và healthy. Qua
+frontend proxy đã đăng nhập thật, tạo/đọc incident, kiểm reporter bị 403 ở automation,
+admin xem outbox và truy vấn handler thật. Native browser E2E ở trên và smoke Compose
+được ghi nhận riêng. Project kiểm thử đã được dọn, không thay dữ liệu chính.

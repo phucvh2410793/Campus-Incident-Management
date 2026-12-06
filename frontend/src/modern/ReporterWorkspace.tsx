@@ -94,8 +94,8 @@ export function PriorityPill({
 }) {
   if (triage) {
     return (
-      <span className="m-priority triage" aria-label="Cần phân loại thủ công (SLA 30 phút)">
-        Cần phân loại{showSla && <small> · SLA 30p</small>}
+      <span className="m-priority triage" aria-label="Cần phân loại thủ công (mốc review 15 phút)">
+        Cần phân loại{showSla && <small> · review 15p</small>}
       </span>
     )
   }

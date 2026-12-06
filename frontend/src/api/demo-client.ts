@@ -267,6 +267,11 @@ export const demoClient = {
     return staffApiAdapter.getOutboxEvents(session.user)
   },
 
+  async getNotifications() {
+    if (!session) throw new Error('Yêu cầu đăng nhập trước khi xem thông báo.')
+    return staffApiAdapter.getNotifications(session.user)
+  },
+
   async retryOutboxEvent(eventId: string, reason: string) {
     if (!session) throw new Error('Yêu cầu đăng nhập trước khi thử lại sự kiện Automation.')
     return staffApiAdapter.retryOutboxEvent(eventId, reason, session.user)

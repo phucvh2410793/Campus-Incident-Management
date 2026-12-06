@@ -279,3 +279,21 @@ The event is committed atomically with the public status change. Its evaluator
 notifies the incident reporter using the stored snapshot and notification
 idempotency key; it does not re-run classification. No internal note, file,
 resolution text or recipient address is included in the webhook envelope.
+
+
+### Browser operations and assignment directory
+
+Authenticated user sessions may call `GET /api/v1/automation/outbox` and
+`GET /api/v1/automation/notifications`. Administrators see all records; department
+managers see only incidents in their department. Handlers/reporters receive 403.
+Responses contain up to 100 recent summaries and omit raw payload, lease/service
+tokens and recipient addresses. Error text is redacted.
+
+`POST /api/v1/automation/outbox/{event_id}/retry` accepts `{reason}` (5–1000
+characters) for administrators only. It requeues failed events and records audit;
+returns 202, 404 for a missing event, 409 for a non-failed event, or 422 for invalid
+input. Notification uncertain is not automatically retried by this interface.
+
+`GET /api/v1/staff/handlers?department_id=<UUID>` returns active handler IDs and
+display names. Administrators may query any department; department managers may
+query only their own. Internal service credentials are never provided to browser clients.

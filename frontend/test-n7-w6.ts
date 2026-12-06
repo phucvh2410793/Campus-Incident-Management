@@ -103,6 +103,7 @@ console.log('✓ Trạng thái "closed": Chỉ hiện reopen, ẩn toàn bộ c�
 // (ACKNOWLEDGE, RESOLUTION, ĐÓNG, MỞ LẠI, DUPLICATE/INVALID)
 // ============================================================================
 console.log('\n--- 2. Kiểm thử các hành động nghiệp vụ N7-W06 ---')
+staffApiAdapter.setMode('mock')
 staffApiAdapter.resetData()
 
 // Lấy danh sách sự cố mẫu trong hệ thống

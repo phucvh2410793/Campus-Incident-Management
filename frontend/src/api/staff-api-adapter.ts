@@ -125,6 +125,13 @@ class StaffApiAdapter {
     return this.token
   }
 
+  async getAssignableHandlers(departmentId: string): Promise<Array<{ id: string; display_name: string }>> {
+    if (this.mode === 'mock') return Object.values(MOCK_USERS).filter(u => u.role === 'handler' && u.department_id === departmentId)
+    const res = await fetch(`${this.baseUrl}/staff/handlers?department_id=${encodeURIComponent(realDepartmentId(departmentId))}`, { headers: this.authHeaders() })
+    if (!res.ok) await this.handleFetchError(res)
+    return (await res.json()).items
+  }
+
   /**
    * Đăng nhập xác thực và thiết lập Bearer Token (hỗ trợ cả Real API N1 và Mock)
    */

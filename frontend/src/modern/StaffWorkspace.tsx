@@ -1,3 +1,4 @@
+import { HistoryDetails } from './HistoryDetails.tsx'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import {
   Activity,
@@ -26,9 +27,10 @@ import type {
 } from '../types/incident.ts'
 import { demoClient } from '../api/demo-client.ts'
 import { departmentName, handlerName, realDepartmentId, staffApiAdapter, type AdapterMode } from '../api/staff-api-adapter.ts'
-import { DEPARTMENTS, MOCK_USERS } from '../mocks/mock-users.ts'
+import { DEPARTMENTS } from '../mocks/mock-users.ts'
 import { mockN7StaffRoleApi } from '../mocks/n7-role-mock-api.ts'
 import { errorText } from '../App.tsx'
+import { AutomationPanel } from './AutomationPanel.tsx'
 import {
   CategoryIcon,
   ErrorState,
@@ -155,6 +157,8 @@ export function StaffWorkspace({
           </button>
         </div>
       </section>
+
+      {page === 'overview' && ['administrator', 'department_manager'].includes(user.role) && <AutomationPanel key={adapterMode} user={user} revision={revision} />}
 
       {loading ? (
         <Loading />
@@ -422,12 +426,15 @@ function StaffDetail({
   const current = detail || item
   const permissions = detail ? mockN7StaffRoleApi.getPermissionMatrix(detail, user) : null
   const manager = !!permissions && (permissions.isAdmin || permissions.isDepartmentManager)
-  const handlers = Object.values(MOCK_USERS).filter(
-    (person) => person.role === 'handler'
-      && (staffApiAdapter.getMode() === 'real'
-        ? person.id === 'user-handler-csvc' && realDepartmentId(person.department_id || '') === department
-        : person.department_id === department)
-  )
+  const [handlers, setHandlers] = useState<Array<{ id: string; display_name: string }>>([])
+  useEffect(() => {
+    if (action !== 'assign') return
+    let active = true
+    staffApiAdapter.getAssignableHandlers(department)
+      .then(data => { if (active) setHandlers(data) })
+      .catch(err => { if (active) { setHandlers([]); setError(errorText(err)) } })
+    return () => { active = false }
+  }, [department, action])
 
   const run = async (work: () => Promise<unknown>) => {
     if (busy) return
@@ -641,7 +648,9 @@ function StaffDetail({
                 <div>
                   <span>Định mức SLA</span>
                   <strong>
-                    {detail.priority === 'p1'
+                    {detail.triage_required
+                      ? 'Chờ review thủ công (15 phút)'
+                      : detail.priority === 'p1'
                       ? 'Khẩn cấp (15 phút)'
                       : detail.priority === 'p2'
                       ? 'Cao (2 giờ)'
@@ -703,7 +712,7 @@ function StaffDetail({
                   {history.map((entry) => (
                     <div key={entry.id}>
                       <i />
-                      <strong>{entry.action.replace(/_/g, ' ')}</strong>
+                      <strong>{entry.action.replace(/_/g, ' ')}</strong><HistoryDetails entry={entry} />
                       <small>
                         {entry.actor_display_name} · {formatDate(entry.created_at)}
                       </small>

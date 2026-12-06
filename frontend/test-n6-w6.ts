@@ -249,6 +249,8 @@ async function main() {
   // 5. DEMO CLIENT & TRUY CẬP DANH SÁCH
   // ==========================================
   demoClient.logout()
+  demoClient.setAdapterMode('mock')
+  demoClient.setReporterAdapterMode('mock')
   await demoClient.login(reporter.email)
   const clientCreate = await demoClient.createIncident(
     {
