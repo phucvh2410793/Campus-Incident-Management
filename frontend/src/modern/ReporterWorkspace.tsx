@@ -223,6 +223,7 @@ export function ReporterWorkspace({
       <ReporterHome
         revision={revision}
         onRefresh={() => setRevision((value) => value + 1)}
+        onClearSelection={() => setSelected(null)}
         onCreate={onCreate}
         onSelect={setSelected}
       />
@@ -240,11 +241,13 @@ export function ReporterWorkspace({
 function ReporterHome({
   revision,
   onRefresh,
+  onClearSelection,
   onCreate,
   onSelect,
 }: {
   revision: number
   onRefresh: () => void
+  onClearSelection: () => void
   onCreate: () => void
   onSelect: (item: IncidentSummary) => void
 }) {
@@ -260,13 +263,23 @@ function ReporterHome({
   const toggleAdapterMode = () => {
     const nextMode: ReporterAdapterMode = adapterMode === 'real' ? 'mock' : 'real'
     reporterApiAdapter.setMode(nextMode)
+    onClearSelection()
     setAdapterMode(nextMode)
+    setLoading(true)
+    onRefresh()
+  }
+
+  const resetDemo = () => {
+    demoClient.resetReporterDemoData()
+    onClearSelection()
+    setSearch('')
+    setStatus('all')
+    setLoading(true)
     onRefresh()
   }
 
   useEffect(() => {
     let active = true
-    setLoading(true)
     demoClient
       .getMyIncidents({ limit: 100 })
       .then((result) => {
@@ -301,7 +314,7 @@ function ReporterHome({
           <h1>Theo dõi sự cố của bạn</h1>
           <p>Mọi báo cáo, tiến độ xử lý và cập nhật được tập trung tại đây.</p>
         </div>
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <button
             type="button"
             className={`m-adapter-toggle ${adapterMode === 'real' ? 'real' : 'mock'}`}
@@ -312,6 +325,16 @@ function ReporterHome({
             <Database size={15} />
             <span>Nguồn: {adapterMode === 'real' ? 'API Thật (DB)' : 'Mock Adapter'}</span>
           </button>
+          {adapterMode === 'mock' && (
+            <button
+              type="button"
+              className="m-button secondary"
+              onClick={resetDemo}
+              title="Đặt lại dữ liệu mẫu người báo cáo về trạng thái ban đầu"
+            >
+              Đặt lại demo
+            </button>
+          )}
           <button className="m-button primary" onClick={onCreate}>
             <Plus size={18} /> Báo cáo sự cố
           </button>

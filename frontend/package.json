@@ -22,6 +22,9 @@
     "test:n6:w7": "node --experimental-strip-types test-n6-w7.ts",
     "test:n6:w8": "node --experimental-strip-types test-n6-w8.ts",
     "test:n6:w9": "node --experimental-strip-types test-n6-w9.ts",
+    "test:n6:w10": "node --experimental-strip-types test-n6-w10.ts",
+    "test:n6:w11": "node --experimental-strip-types test-n6-w11.ts",
+    "test:n6:w12": "node --experimental-strip-types test-n6-w12.ts",
     "preview": "vite preview"
   },
   "dependencies": {

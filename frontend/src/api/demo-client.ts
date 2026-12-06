@@ -260,4 +260,9 @@ export const demoClient = {
     if (!session) throw new Error('Yêu cầu đăng nhập trước khi xử lý kết thúc hồ sơ (Disposition).')
     return staffApiAdapter.dispositionIncident(id, input, session.user)
   },
+
+  // N6-W11: Đặt lại dữ liệu demo người báo cáo về trạng thái gốc
+  resetReporterDemoData(): void {
+    reporterApiAdapter.reset()
+  },
 }

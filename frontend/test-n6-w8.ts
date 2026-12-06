@@ -13,7 +13,6 @@ import type { CreateIncidentInput } from './src/mocks/n6-contract-mock-api.ts'
 console.log('--- BẮT ĐẦU KIỂM THỬ TASK N6-W08: REPORTER REAL API ADAPTER (ĐỖ TUẤN KIỆT) ---\n')
 
 const reporter = MOCK_USERS['user-reporter']
-const admin = MOCK_USERS['user-admin']
 
 // ============================================================================
 // 1. KIỂM TRA CẤU HÌNH ADAPTER VÀ CHUYỂN ĐỔI CHẾ ĐỘ (MODE)
