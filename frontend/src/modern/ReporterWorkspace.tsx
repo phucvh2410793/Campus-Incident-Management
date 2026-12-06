@@ -1,3 +1,4 @@
+import { HistoryDetails } from './HistoryDetails.tsx'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import {
   AlertCircle,
@@ -94,8 +95,8 @@ export function PriorityPill({
 }) {
   if (triage) {
     return (
-      <span className="m-priority triage" aria-label="Cần phân loại thủ công (SLA 30 phút)">
-        Cần phân loại{showSla && <small> · SLA 30p</small>}
+      <span className="m-priority triage" aria-label="Cần phân loại thủ công (mốc review 15 phút)">
+        Cần phân loại{showSla && <small> · review 15p</small>}
       </span>
     )
   }
@@ -1202,7 +1203,7 @@ function ReporterDetail({
                   {history.map((entry) => (
                     <div key={entry.id}>
                       <i />
-                      <strong>{entry.action.replace(/_/g, ' ')}</strong>
+                      <strong>{entry.action.replace(/_/g, ' ')}</strong><HistoryDetails entry={entry} />
                       <small>
                         {entry.actor_display_name} · {formatDate(entry.created_at)}
                       </small>

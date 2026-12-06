@@ -265,6 +265,8 @@ async function main() {
   // ==========================================
   console.log('\n--- PHẦN 5: DEMO CLIENT, BỘ LỌC & TRẠNG THÁI UI ---')
 
+  demoClient.setAdapterMode('mock')
+  demoClient.setReporterAdapterMode('mock')
   await demoClient.login(reporter.email)
 
   // 5.1 demoClient.getMyIncidents lọc theo Category

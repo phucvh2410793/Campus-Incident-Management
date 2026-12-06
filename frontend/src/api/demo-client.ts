@@ -34,6 +34,11 @@ export interface DemoSession {
 let session: DemoSession | null = null
 
 export const demoClient = {
+  // N6-W11: Đặt lại dữ liệu demo người báo cáo về trạng thái gốc
+  resetReporterDemoData(): void {
+    reporterApiAdapter.reset()
+  },
+
   currentSession: () => session,
 
   getAdapterMode: (): AdapterMode => staffApiAdapter.getMode(),
@@ -259,10 +264,5 @@ export const demoClient = {
   ): Promise<IncidentResponse> {
     if (!session) throw new Error('Yêu cầu đăng nhập trước khi xử lý kết thúc hồ sơ (Disposition).')
     return staffApiAdapter.dispositionIncident(id, input, session.user)
-  },
-
-  // N6-W11: Đặt lại dữ liệu demo người báo cáo về trạng thái gốc
-  resetReporterDemoData(): void {
-    reporterApiAdapter.reset()
   },
 }
