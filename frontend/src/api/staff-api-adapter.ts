@@ -26,6 +26,11 @@ import {
   type PermissionStatus,
 } from '../mocks/n7-role-mock-api.ts'
 import { DEPARTMENTS, MOCK_USERS } from '../mocks/mock-users.ts'
+import {
+  mockAutomationOutboxApi,
+  type OutboxEventMock,
+  type NotificationMock,
+} from '../mocks/automation-outbox-mock.ts'
 
 export type AdapterMode = 'real' | 'mock'
 
@@ -118,6 +123,13 @@ class StaffApiAdapter {
 
   getBearerToken(): string | null {
     return this.token
+  }
+
+  async getAssignableHandlers(departmentId: string): Promise<Array<{ id: string; display_name: string }>> {
+    if (this.mode === 'mock') return Object.values(MOCK_USERS).filter(u => u.role === 'handler' && u.department_id === departmentId)
+    const res = await fetch(`${this.baseUrl}/staff/handlers?department_id=${encodeURIComponent(realDepartmentId(departmentId))}`, { headers: this.authHeaders() })
+    if (!res.ok) await this.handleFetchError(res)
+    return (await res.json()).items
   }
 
   /**
@@ -246,39 +258,35 @@ class StaffApiAdapter {
     params: StaffQueueParams = {}
   ): Promise<PaginatedResult<IncidentResponse>> {
     if (this.mode === 'real') {
-      try {
-        const query = new URLSearchParams()
-        if (params.limit) query.set('limit', String(params.limit))
-        if (params.cursor) query.set('cursor', params.cursor)
-        if (params.status) query.set('status', params.status)
-        if (params.category) query.set('category', params.category)
-        if (params.priority) query.set('priority', params.priority)
-        if (params.department_id) query.set('department_id', realDepartmentId(params.department_id))
-        if (params.triage_required !== undefined) query.set('triage_required', String(params.triage_required))
-        if (params.sla_state === 'overdue') query.set('overdue', 'true')
+      const query = new URLSearchParams()
+      if (params.limit) query.set('limit', String(params.limit))
+      if (params.cursor) query.set('cursor', params.cursor)
+      if (params.status) query.set('status', params.status)
+      if (params.category) query.set('category', params.category)
+      if (params.priority) query.set('priority', params.priority)
+      if (params.department_id) query.set('department_id', realDepartmentId(params.department_id))
+      if (params.triage_required !== undefined) query.set('triage_required', String(params.triage_required))
+      if (params.sla_state === 'overdue') query.set('overdue', 'true')
 
-        const res = await fetch(`${this.baseUrl}/incidents?${query.toString()}`, {
-          method: 'GET',
-          headers: this.authHeaders(),
-        })
+      const res = await fetch(`${this.baseUrl}/incidents?${query.toString()}`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
 
-        if (!res.ok) await this.handleFetchError(res)
-        const data = await res.json()
-        const items: IncidentResponse[] = (data.items || []).map((summary: Record<string, unknown>) => ({
-          ...summary,
-          department_name: departmentName(summary.department_id as string | null),
-        }))
+      if (!res.ok) await this.handleFetchError(res)
+      const data = await res.json()
+      const items: IncidentResponse[] = (data.items || []).map((summary: Record<string, unknown>) => ({
+        ...summary,
+        department_name: departmentName(summary.department_id as string | null),
+      }))
 
-        return {
-          items,
-          total: items.length,
-          current_page: 1,
-          total_pages: data.next_cursor ? 2 : 1,
-          next_cursor: data.next_cursor || null,
-          prev_cursor: null,
-        }
-      } catch (err) {
-        throw err
+      return {
+        items,
+        total: items.length,
+        current_page: 1,
+        total_pages: data.next_cursor ? 2 : 1,
+        next_cursor: data.next_cursor || null,
+        prev_cursor: null,
       }
     }
 
@@ -304,19 +312,15 @@ class StaffApiAdapter {
    */
   async getIncidentDetail(id: string, actor: UserSummary): Promise<IncidentResponse> {
     if (this.mode === 'real') {
-      try {
-        const res = await fetch(`${this.baseUrl}/incidents/${id}`, {
-          method: 'GET',
-          headers: this.authHeaders(),
-        })
-        if (!res.ok) await this.handleFetchError(res)
-        const data = await res.json()
-        return {
-          ...data,
-          department_name: departmentName(data.department_id),
-        }
-      } catch (err) {
-        throw err
+      const res = await fetch(`${this.baseUrl}/incidents/${id}`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      const data = await res.json()
+      return {
+        ...data,
+        department_name: departmentName(data.department_id),
       }
     }
 
@@ -570,18 +574,13 @@ class StaffApiAdapter {
    */
   async getComments(id: string, actor: UserSummary): Promise<Comment[]> {
     if (this.mode === 'real') {
-      try {
-        const res = await fetch(`${this.baseUrl}/incidents/${id}/comments`, {
-          method: 'GET',
-          headers: this.authHeaders(),
-        })
-        if (res.ok) {
-          const data = await res.json()
-          return Array.isArray(data) ? data : data.items || []
-        }
-      } catch (err) {
-        throw err
-      }
+      const res = await fetch(`${this.baseUrl}/incidents/${id}/comments`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      const data = await res.json()
+      return Array.isArray(data) ? data : data.items || []
     }
 
     return mockN7StaffRoleApi.getIncidentComments(id, actor)
@@ -592,18 +591,13 @@ class StaffApiAdapter {
    */
   async getHistory(id: string, actor: UserSummary): Promise<HistoryItem[]> {
     if (this.mode === 'real') {
-      try {
-        const res = await fetch(`${this.baseUrl}/incidents/${id}/history`, {
-          method: 'GET',
-          headers: this.authHeaders(),
-        })
-        if (res.ok) {
-          const data = await res.json()
-          return data.items || []
-        }
-      } catch (err) {
-        throw err
-      }
+      const res = await fetch(`${this.baseUrl}/incidents/${id}/history`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      const data = await res.json()
+      return data.items || []
     }
 
     return mockN7StaffRoleApi.getIncidentHistory(id, actor)
@@ -614,21 +608,65 @@ class StaffApiAdapter {
    */
   async getAttachments(id: string, actor: UserSummary): Promise<AttachmentSummary[]> {
     if (this.mode === 'real') {
-      try {
-        const res = await fetch(`${this.baseUrl}/incidents/${id}/attachments`, {
-          method: 'GET',
-          headers: this.authHeaders(),
-        })
-        if (res.ok) {
-          const data = await res.json()
-          return data.items || []
-        }
-      } catch (err) {
-        throw err
-      }
+      const res = await fetch(`${this.baseUrl}/incidents/${id}/attachments`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      const data = await res.json()
+      return data.items || []
     }
 
     return mockN7StaffRoleApi.getIncidentAttachments(id, actor)
+  }
+
+  /**
+   * 14. AUTOMATION OUTBOX & NOTIFICATIONS (N5 / N7-W10)
+   */
+  async getOutboxEvents(actor: UserSummary): Promise<OutboxEventMock[]> {
+    if (this.mode === 'real') {
+      const res = await fetch(`${this.baseUrl}/automation/outbox`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      const data = await res.json()
+      return Array.isArray(data) ? data : data.items || []
+    }
+
+    return mockAutomationOutboxApi.getOutboxEvents(actor)
+  }
+
+  async getNotifications(actor: UserSummary): Promise<NotificationMock[]> {
+    if (this.mode === 'real') {
+      const res = await fetch(`${this.baseUrl}/automation/notifications`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      const data = await res.json()
+      return Array.isArray(data) ? data : data.items || []
+    }
+
+    return mockAutomationOutboxApi.getNotifications(actor)
+  }
+
+  async retryOutboxEvent(
+    eventId: string,
+    reason: string,
+    actor: UserSummary
+  ): Promise<OutboxEventMock> {
+    if (this.mode === 'real') {
+      const res = await fetch(`${this.baseUrl}/automation/outbox/${eventId}/retry`, {
+        method: 'POST',
+        headers: this.authHeaders(),
+        body: JSON.stringify({ reason }),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      return await res.json()
+    }
+
+    return mockAutomationOutboxApi.retryOutboxEvent(eventId, reason, actor)
   }
 
   /**
@@ -639,10 +677,11 @@ class StaffApiAdapter {
   }
 
   /**
-   * Đặt lại dữ liệu mẫu
+   * Đặt lại dữ liệu mẫu (bao gồm incidents, history, comments và outbox automation)
    */
   resetData(): void {
     mockN7StaffRoleApi.resetData()
+    mockAutomationOutboxApi.resetData()
   }
 }
 
