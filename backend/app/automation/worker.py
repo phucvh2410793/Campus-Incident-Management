@@ -131,9 +131,14 @@ class OutboxWorkerStub:
         """Run the configured dispatcher and normalize the result."""
         dispatch_fn = self.dispatcher or self._default_dispatcher
         try:
-            result = dispatch_fn(event)
+            if isinstance(dispatch_fn, WebhookDispatcher):
+                result = dispatch_fn.dispatch(event)
+            else:
+                result = dispatch_fn(event)
         except Exception as exc:  # noqa: BLE001 - never crash the worker loop
-            logger.warning("Error dispatching event %s: %s", event.id, exc)
+            logger.warning(
+                "Error dispatching event %s: %s", event.id, sanitize_error_message(str(exc))
+            )
             return DispatchResult(
                 success=False,
                 error_code="dispatcher_exception",
@@ -179,6 +184,33 @@ class OutboxWorkerStub:
         if recovered:
             logger.warning("Worker %s recovered %d interrupted event(s)", self.worker_id, recovered)
         return recovered
+
+    def check_sla(self, now: datetime | None = None) -> tuple[int, int]:
+        """Trigger an SLA review cycle on overdue incidents (W8).
+
+        Returns (checked_count, escalations_created).
+        Escalations generate outbox events (EventType.SLA_ESCALATED) that will
+        be claimed and dispatched in subsequent worker cycles.
+        """
+        from datetime import UTC, datetime
+
+        from app.sla.service import SlaEscalationService
+
+        check_time = now or datetime.now(UTC)
+        with self.session_factory() as session:
+            try:
+                checked, created = SlaEscalationService(session).check(now=check_time)
+                session.commit()
+                if created > 0:
+                    logger.info(
+                        "SLA check created %d escalation(s) out of %d checked",
+                        created,
+                        checked,
+                    )
+                return checked, created
+            except Exception:
+                session.rollback()
+                raise
 
     # ------------------------------------------------------------------
     # Main cycle

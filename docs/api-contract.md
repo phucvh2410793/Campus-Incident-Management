@@ -249,7 +249,7 @@ Payload không chứa mô tả/file/ghi chú nhạy cảm. n8n phải truy vấn
 | Method | Path | Quyền | Request | Response |
 | --- | --- | --- | --- | --- |
 | GET | `/internal/events/{event_id}` | Service n8n | Không body | 200: event type, incident ID và metadata tối thiểu; không có bằng chứng/raw secrets |
-| POST | `/internal/events/{event_id}/evaluate` | Service n8n | `{ "run_id": string }` | 200: `{incident_id, status, severity, priority, department_id, rule_id, rule_version, reason, triage_required, incident_version}`; lặp cùng event trả cùng kết quả |
+| POST | `/internal/events/{event_id}/evaluate` | Service n8n | `{ "run_id": string }` | 200: `{incident_id, status, severity, priority, department_id, rule_id, rule_version, reason, triage_required, incident_version}`; lặp cùng event trả snapshot đã lưu, không ghi đè quyết định thủ công; severity/priority/department_id/rule_id có thể null khi cần triage |
 | POST | `/internal/events/{event_id}/complete` | Service n8n | `{ "run_id": string, "status": "done"|"failed", "error_code": string|null }` | 200: trạng thái cuối; lặp an toàn, không cho `done → failed` |
 | POST | `/internal/notifications/claim` | Service n8n | `{ "event_id": UUID, "kind": string, "recipient_user_id": UUID }` | 200: `{notification_id, should_send}`; unique `(event_id, kind, recipient_user_id)` |
 | POST | `/internal/notifications/{id}/complete` | Service n8n | `{ "status": "sent"|"failed"|"uncertain", "provider_message_id": string|null }` | 200: trạng thái đã ghi; không tự gửi lại `sent/uncertain` |
@@ -269,3 +269,31 @@ Backend đánh giá rule và kiểm tra quyền/trạng thái; n8n chỉ điều
 6. Reporter đổi UUID incident/file của người khác: 404 không lộ nội dung; manager khác bộ phận cũng 404. User có thể xem incident nhưng không được đóng nhận 403.
 
 Các ca T01–T18 ở [kế hoạch kiểm thử](test-plan.md). Test API cần đối chiếu response thực với contract và OpenAPI, nhất là lỗi, idempotency, quyền theo bản ghi và transaction DB/outbox.
+
+
+### Public status event extension
+
+`incident.state_changed` uses the signed event envelope with an additional
+`public_state` snapshot (`assigned`, `in_progress`, `resolved`, or `closed`).
+The event is committed atomically with the public status change. Its evaluator
+notifies the incident reporter using the stored snapshot and notification
+idempotency key; it does not re-run classification. No internal note, file,
+resolution text or recipient address is included in the webhook envelope.
+
+
+### Browser operations and assignment directory
+
+Authenticated user sessions may call `GET /api/v1/automation/outbox` and
+`GET /api/v1/automation/notifications`. Administrators see all records; department
+managers see only incidents in their department. Handlers/reporters receive 403.
+Responses contain up to 100 recent summaries and omit raw payload, lease/service
+tokens and recipient addresses. Error text is redacted.
+
+`POST /api/v1/automation/outbox/{event_id}/retry` accepts `{reason}` (5–1000
+characters) for administrators only. It requeues failed events and records audit;
+returns 202, 404 for a missing event, 409 for a non-failed event, or 422 for invalid
+input. Notification uncertain is not automatically retried by this interface.
+
+`GET /api/v1/staff/handlers?department_id=<UUID>` returns active handler IDs and
+display names. Administrators may query any department; department managers may
+query only their own. Internal service credentials are never provided to browser clients.

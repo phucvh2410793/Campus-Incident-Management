@@ -128,3 +128,28 @@ The concurrency suite includes two simultaneous SLA workers and an acknowledgeme
 - **No escalation appears:** confirm the incident is still `reported`/`assigned`, has a priority, is not acknowledged/resolved/closed, and the job time is at or after its deadline.
 - **Duplicate escalation test fails:** run it against PostgreSQL with `TEST_DATABASE_URL`; verify the unique constraint migration is applied.
 - **PostgreSQL tests are skipped or error during setup:** configure the isolated test database first. A missing `TEST_DATABASE_URL` is an environment/setup issue, not evidence that the assertions passed.
+
+## 10. W11–W12 acceptance
+
+Classification is saved during incident creation. The internal evaluator returns that decision and persists its first response in `outbox_events.evaluation_result`. Replay returns the snapshot without overwriting later manual triage, priority or department changes. This column is separate from the webhook payload and is not sent to n8n. The existing `incident.state_changed` notification path is preserved.
+
+Only a legacy `incident.reported` at version 1, still `reported` and without `rule_evaluation`, may be classified by the evaluator. Unmatched reports keep priority, severity and deadline unset until manual triage.
+
+Apply migration `n3w12_event_snapshot` with `alembic upgrade head`. Use an isolated PostgreSQL database; migrations read `DATABASE_URL`, while database tests also require `TEST_DATABASE_URL`.
+
+From `backend`, with development dependencies installed:
+
+```powershell
+python -m pytest -q
+python -m pytest -q tests/test_n3_w12_regression.py tests/test_workflow_concurrency_pg.py
+```
+
+For the HTTP demonstration, start the migrated backend on a disposable demo database with seeded demo accounts. Set `CIM_DEMO_REPORTER_PASSWORD`, `CIM_DEMO_ADMIN_PASSWORD` and `CIM_N3_SERVICE_TOKEN` in the shell to match the backend. From the repository root:
+
+```powershell
+python scripts/verify-n3-demo.py --base-url http://127.0.0.1:18000
+```
+
+Each run creates six synthetic reports. The script verifies T01–T06, rule/department results, stable replay, and manual triage of T06 with two evaluation-history entries. Credentials are read from the environment and are not printed.
+
+Verified: 698 backend tests passed on PostgreSQL. The focused regression/concurrency suites passed 20 tests, including both transaction orders for acknowledgement versus SLA and priority change versus SLA. Real HTTP checks passed T01–T06 and manual triage. The presentation checklist remains for the team to rehearse.

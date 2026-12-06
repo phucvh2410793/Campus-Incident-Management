@@ -6,6 +6,8 @@ between "mark done", "retry with backoff" and "dead-letter".
 """
 
 import json
+import os
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -16,6 +18,7 @@ from urllib.parse import urlparse
 from app.automation.config import OutboxSettings
 from app.automation.models import OutboxEvent
 from app.automation.security import build_webhook_headers, get_configured_webhook_secrets
+from app.automation.service_auth import DEFAULT_DEMO_SERVICE_TOKEN
 
 # Status codes worth retrying. Everything else in 4xx is a permanent rejection.
 RETRYABLE_STATUS_CODES = frozenset({408, 425, 429})
@@ -65,6 +68,12 @@ def serialize_event_payload(event: OutboxEvent) -> bytes:
     return text.encode("utf-8")
 
 
+_BEARER_TOKEN_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+")
+_SENSITIVE_QUERY_PARAM_RE = re.compile(
+    r"(?i)([?&](?:token|secret|password|signature|api[_-]?key)=)[^&\s]+"
+)
+
+
 def sanitize_error_message(
     message: str | None, extra_secrets: list[str | bytes] | None = None
 ) -> str:
@@ -74,15 +83,26 @@ def sanitize_error_message(
 
     cleaned = str(message)
 
-    secrets: list[str] = []
+    secrets: list[str] = [DEFAULT_DEMO_SERVICE_TOKEN]
     for secret in get_configured_webhook_secrets():
         secrets.append(secret.decode("utf-8", "ignore") if isinstance(secret, bytes) else secret)
+
+    for env_name in ("CIM_INTERNAL_SERVICE_BEARER_TOKENS", "INTERNAL_SERVICE_BEARER_TOKENS"):
+        raw_tokens = os.environ.get(env_name)
+        if raw_tokens:
+            for tok in raw_tokens.split(","):
+                if tok.strip():
+                    secrets.append(tok.strip())
+
     for secret in extra_secrets or []:
         secrets.append(secret.decode("utf-8", "ignore") if isinstance(secret, bytes) else secret)
 
     for secret in secrets:
         if secret and len(secret) >= 4:
             cleaned = cleaned.replace(secret, "***")
+
+    cleaned = _BEARER_TOKEN_RE.sub("Bearer ***", cleaned)
+    cleaned = _SENSITIVE_QUERY_PARAM_RE.sub(r"\1***", cleaned)
 
     # Never persist a full URL with credentials or query tokens.
     if "://" in cleaned:

@@ -12,6 +12,7 @@ from app.automation.notifications import (
     DemoEmailSender,
     build_assigned_notification,
     build_p1_alert_notification,
+    build_public_state_notification,
     build_reported_notification,
     dispatch_notification_task,
 )
@@ -62,10 +63,10 @@ class EvaluateResponse(BaseModel):
 
     incident_id: uuid.UUID
     status: str
-    severity: str
-    priority: str
-    department_id: uuid.UUID
-    rule_id: str
+    severity: str | None
+    priority: str | None
+    department_id: uuid.UUID | None
+    rule_id: str | None
     rule_version: int
     reason: str
     triage_required: bool
@@ -136,7 +137,7 @@ class DispatchNotificationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     event_id: uuid.UUID
-    scenario: Literal["reported", "assigned", "p1"]
+    scenario: Literal["reported", "assigned", "p1", "public_state_updated"]
     recipient_user_id: uuid.UUID
     recipient_email: str = Field(min_length=3, max_length=255)
     incident_id: uuid.UUID
@@ -144,6 +145,8 @@ class DispatchNotificationRequest(BaseModel):
     department_name: str | None = None
     priority: str | None = None
     reason: str | None = None
+    new_state: str | None = None
+    resolution_summary: str | None = None
     frontend_base_url: str = "http://localhost:5173"
     simulate_outcome: Literal["sent", "failed", "uncertain"] | None = None
 
@@ -412,11 +415,13 @@ def evaluate_internal_event(
     """
     # 1. Verify event exists
     incident_id: uuid.UUID | None = None
+    database_event = False
     if db is not None:
         repo = OutboxRepository(db)
         record = repo.get_event(event_id)
         if record:
             incident_id = record.incident_id
+            database_event = True
 
     if incident_id is None:
         publisher = get_event_publisher()
@@ -431,12 +436,127 @@ def evaluate_internal_event(
             detail=f"Outbox event with ID '{event_id}' not found",
         )
 
+    if database_event and record.event_type == "incident.state_changed":
+        from app.incidents.models import Incident
+        from app.models import User
+
+        incident = db.get(Incident, incident_id)
+        if incident is None:
+            raise HTTPException(status_code=404, detail="Incident not found")
+        reporter = db.get(User, incident.reporter_id)
+        if reporter is None:
+            raise HTTPException(status_code=404, detail="Reporter not found")
+        public_state = (record.payload or {}).get("public_state")
+        if public_state is None:
+            raise HTTPException(status_code=422, detail="Public state snapshot missing")
+        email = build_public_state_notification(
+            incident.id,
+            reporter.id,
+            reporter.email,
+            public_state,
+            updated_at=record.occurred_at,
+        )
+        dispatch_notification_task(db, event_id, email)
+        db.commit()
+        return EvaluateResponse(
+            incident_id=incident.id,
+            status=public_state,
+            severity=incident.severity or "medium",
+            priority=(incident.priority or "p2").upper(),
+            department_id=incident.department_id or uuid.UUID(int=0),
+            rule_id="public-state-notification",
+            rule_version=1,
+            reason="Public status notification processed",
+            triage_required=incident.triage_required,
+            incident_version=incident.version,
+        )
+
     # 2. Check cached evaluation for idempotency
-    if event_id in _IN_MEMORY_EVALUATIONS:
+    if not database_event and event_id in _IN_MEMORY_EVALUATIONS:
         cached = _IN_MEMORY_EVALUATIONS[event_id]
         return EvaluateResponse(**cached)
 
-    # 3. Default demo evaluation result (W3 milestone contract baseline)
+    # 3. Evaluate real incident if present in DB (W8 milestone integration)
+    if database_event:
+        try:
+            import sqlalchemy as sa
+
+            from app.incidents.models import Incident
+            from app.models import Department
+            from app.rules.engine import evaluate_incident
+            from app.sla.policy import calculate_deadline
+
+            if not sa.inspect(db.bind).has_table("incidents"):
+                database_event = False
+                incident = None
+            else:
+                incident = db.get(
+                    Incident, incident_id, populate_existing=True, with_for_update=True
+                )
+            if incident is None and database_event:
+                raise HTTPException(status_code=404, detail="Incident for outbox event not found")
+            if incident is not None:
+                record = db.scalar(
+                    sa.select(OutboxEvent).where(OutboxEvent.id == event_id).with_for_update()
+                )
+                if record.evaluation_result is not None:
+                    return EvaluateResponse(**record.evaluation_result)
+
+                # Create already classifies atomically. Only untouched legacy records
+                # may need their first classification. Never overwrite human decisions.
+                if (
+                    record.event_type == "incident.reported"
+                    and incident.version == 1
+                    and incident.status == "reported"
+                    and incident.rule_evaluation is None
+                ):
+                    result = evaluate_incident(incident.category, incident.answers or {})
+                    department = db.scalar(
+                        sa.select(Department).where(Department.name == result.department)
+                    )
+                    if department is None:
+                        raise HTTPException(
+                            status_code=409, detail="Classification department missing"
+                        )
+                    incident.severity = result.severity
+                    incident.priority = result.priority
+                    incident.department_id = department.id
+                    incident.triage_required = result.triage_required
+                    incident.rule_evaluation = {**result.model_dump(), "run_id": payload.run_id}
+                    reported_at = incident.reported_at
+                    if reported_at.tzinfo is None:
+                        reported_at = reported_at.replace(tzinfo=UTC)
+                    incident.acknowledgment_deadline_at = (
+                        calculate_deadline(reported_at, result.priority)
+                        if result.priority
+                        else None
+                    )
+
+                classification = incident.rule_evaluation or {}
+                response = EvaluateResponse(
+                    incident_id=incident_id,
+                    status=incident.status,
+                    severity=incident.severity,
+                    priority=incident.priority.upper() if incident.priority else None,
+                    department_id=incident.department_id,
+                    rule_id=classification.get("rule_id"),
+                    rule_version=1,
+                    reason=classification.get("reason") or "Existing classification preserved",
+                    triage_required=incident.triage_required,
+                    incident_version=incident.version,
+                )
+                record.evaluation_result = response.model_dump(mode="json")
+                db.commit()
+                return response
+        except HTTPException:
+            raise
+        except Exception as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=503, detail="Incident evaluation could not be persisted"
+            ) from exc
+
+    # 4. Default demo evaluation result (W3 milestone contract baseline)
     eval_result = {
         "incident_id": incident_id,
         "status": "assigned",
@@ -663,6 +783,47 @@ def dispatch_test_notification_endpoint(
             reason=payload.reason,
             frontend_base_url=payload.frontend_base_url,
         )
+    elif payload.scenario == "public_state_updated":
+        if not payload.new_state:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Field 'new_state' is required for 'public_state_updated' scenario",
+            )
+        try:
+            email_obj = build_public_state_notification(
+                incident_id=payload.incident_id,
+                reporter_user_id=payload.recipient_user_id,
+                reporter_email=payload.recipient_email,
+                new_state=payload.new_state,
+                resolution_summary=payload.resolution_summary,
+                frontend_base_url=payload.frontend_base_url,
+            )
+        except ValueError as err:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(err),
+            ) from err
+        if db is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Incident database is required for public state notifications",
+            )
+        from app.incidents.models import Incident
+        from app.models import User
+
+        incident = db.get(Incident, payload.incident_id)
+        if incident is None:
+            raise HTTPException(status_code=404, detail="Incident not found")
+        reporter = db.get(User, incident.reporter_id)
+        if (
+            reporter is None
+            or reporter.id != payload.recipient_user_id
+            or reporter.email.casefold() != payload.recipient_email.casefold()
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Public state notification recipient must be the incident reporter",
+            )
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -670,8 +831,9 @@ def dispatch_test_notification_endpoint(
         )
 
     # 2. Configure simulated outcome if requested
-    custom_sender = DemoEmailSender()
+    custom_sender = None
     if payload.simulate_outcome is not None:
+        custom_sender = DemoEmailSender()
         custom_sender.set_next_outcome(payload.simulate_outcome)
 
     if db is not None:

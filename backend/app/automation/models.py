@@ -41,6 +41,9 @@ class OutboxEvent(Base):
     payload: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB().with_variant(sa.JSON(), "sqlite"), nullable=True
     )
+    evaluation_result: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB().with_variant(sa.JSON(), "sqlite"), nullable=True
+    )
     attempt_count: Mapped[int] = mapped_column(
         sa.Integer, nullable=False, default=0, server_default="0"
     )

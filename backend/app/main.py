@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.admin.router import router as admin_router
 from app.auth.errors import UnauthenticatedError, unauthenticated_response
 from app.auth.router import router as auth_router
+from app.automation.operator_router import router as automation_operator_router
 from app.automation.router import router as internal_router
 from app.comments.router import router as comments_router
 from app.core.config import get_settings
@@ -16,6 +17,7 @@ from app.db import engine
 from app.evidence.router import router as evidence_router
 from app.incidents.router import router as incidents_router
 from app.incidents.updates import router as incident_updates_router
+from app.workflow.directory import router as assignment_directory_router
 from app.workflow.router import router as workflow_router
 
 
@@ -46,6 +48,8 @@ app.include_router(admin_router)
 
 # Internal service routes: n8n automation and callback endpoints (N5 ownership).
 app.include_router(internal_router)
+app.include_router(automation_operator_router)
+app.include_router(assignment_directory_router)
 app.include_router(incidents_router)
 app.include_router(comments_router)
 app.include_router(incident_updates_router)
