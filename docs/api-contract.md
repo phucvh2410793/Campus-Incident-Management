@@ -249,7 +249,7 @@ Payload không chứa mô tả/file/ghi chú nhạy cảm. n8n phải truy vấn
 | Method | Path | Quyền | Request | Response |
 | --- | --- | --- | --- | --- |
 | GET | `/internal/events/{event_id}` | Service n8n | Không body | 200: event type, incident ID và metadata tối thiểu; không có bằng chứng/raw secrets |
-| POST | `/internal/events/{event_id}/evaluate` | Service n8n | `{ "run_id": string }` | 200: `{incident_id, status, severity, priority, department_id, rule_id, rule_version, reason, triage_required, incident_version}`; lặp cùng event trả cùng kết quả |
+| POST | `/internal/events/{event_id}/evaluate` | Service n8n | `{ "run_id": string }` | 200: `{incident_id, status, severity, priority, department_id, rule_id, rule_version, reason, triage_required, incident_version}`; lặp cùng event trả snapshot đã lưu, không ghi đè quyết định thủ công; severity/priority/department_id/rule_id có thể null khi cần triage |
 | POST | `/internal/events/{event_id}/complete` | Service n8n | `{ "run_id": string, "status": "done"|"failed", "error_code": string|null }` | 200: trạng thái cuối; lặp an toàn, không cho `done → failed` |
 | POST | `/internal/notifications/claim` | Service n8n | `{ "event_id": UUID, "kind": string, "recipient_user_id": UUID }` | 200: `{notification_id, should_send}`; unique `(event_id, kind, recipient_user_id)` |
 | POST | `/internal/notifications/{id}/complete` | Service n8n | `{ "status": "sent"|"failed"|"uncertain", "provider_message_id": string|null }` | 200: trạng thái đã ghi; không tự gửi lại `sent/uncertain` |

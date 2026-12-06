@@ -23,10 +23,13 @@ from app.comments.models import Comment
 from app.comments.service import CommentService
 from app.incidents.models import Incident
 from app.models import Department, User
+from app.sla.models import Escalation
+from app.sla.service import SlaEscalationService
 from app.workflow.contracts import (
     AcknowledgeRequest,
     AssignRequest,
     DispositionRequest,
+    PriorityChangeRequest,
     TransitionRequest,
     WorkflowViolation,
 )
@@ -35,6 +38,7 @@ from app.workflow.service import (
     AcknowledgmentService,
     AssignmentService,
     DispositionService,
+    PriorityChangeService,
     TransitionService,
 )
 
@@ -110,6 +114,7 @@ def pg_case(test_engine):
         session.execute(sa.delete(Assignment).where(Assignment.incident_id == incident_id))
         session.execute(sa.delete(Comment).where(Comment.incident_id == incident_id))
         session.execute(sa.delete(OutboxEvent).where(OutboxEvent.incident_id == incident_id))
+        session.execute(sa.delete(Escalation).where(Escalation.incident_id == incident_id))
         session.execute(sa.delete(Incident).where(Incident.id == incident_id))
         session.execute(
             sa.delete(User).where(User.id.in_([UUID(p.user_id) for p in users.values()]))
@@ -304,3 +309,175 @@ def test_concurrent_mixed_commands_second_sees_new_version(pg_case):
     assert incident.status in {"resolved", "closed"}
     assert incident.version == 2
     assert (history, audit) == (1, 1)
+
+
+def test_concurrent_sla_jobs_create_only_one_escalation(pg_case):
+    """Two scheduler workers must not create duplicate escalation rows/events."""
+    set_status(
+        pg_case,
+        "assigned",
+        acknowledged_at=None,
+        acknowledgment_deadline_at=NOW - timedelta(minutes=1),
+    )
+
+    def run_sla(session):
+        return SlaEscalationService(session).check(now=NOW)
+
+    ok, conflicts = run_concurrent(pg_case, [run_sla, run_sla])
+    assert len(ok) == 2
+    assert conflicts == []
+    assert sum(created for _checked, created in ok) == 1
+
+    with pg_case.factory() as session:
+        escalation_count = session.scalar(
+            sa.select(sa.func.count())
+            .select_from(Escalation)
+            .where(Escalation.incident_id == pg_case.incident_id)
+        )
+        event_count = session.scalar(
+            sa.select(sa.func.count())
+            .select_from(OutboxEvent)
+            .where(OutboxEvent.incident_id == pg_case.incident_id)
+        )
+        incident = session.get(Incident, pg_case.incident_id)
+        assert escalation_count == 1
+        assert event_count == 1
+        assert incident.escalation_level == 1
+
+
+def test_acknowledgment_racing_sla_job_never_duplicates_escalation(pg_case):
+    """Whichever transaction obtains the incident row first wins the SLA race."""
+    set_status(
+        pg_case,
+        "assigned",
+        acknowledged_at=None,
+        acknowledgment_deadline_at=NOW - timedelta(minutes=1),
+    )
+
+    def acknowledge(session):
+        return AcknowledgmentService(session).acknowledge(
+            pg_case.users["handler"],
+            pg_case.incident_id,
+            AcknowledgeRequest(expected_version=1),
+            request_id=uuid4(),
+        )
+
+    def run_sla(session):
+        return SlaEscalationService(session).check(now=NOW)
+
+    ok, conflicts = run_concurrent(pg_case, [acknowledge, run_sla])
+    assert len(ok) == 2
+    assert conflicts == []
+
+    with pg_case.factory() as session:
+        incident = session.get(Incident, pg_case.incident_id)
+        escalation_count = session.scalar(
+            sa.select(sa.func.count())
+            .select_from(Escalation)
+            .where(Escalation.incident_id == pg_case.incident_id)
+        )
+        assert incident.acknowledged_at is not None
+        assert escalation_count in (0, 1)
+        assert incident.escalation_level == escalation_count
+
+
+def run_in_lock_order(case, first, second):
+    """Hold the first transaction's row lock while starting the second command."""
+    first_locked = threading.Event()
+    second_started = threading.Event()
+    release = threading.Event()
+
+    def run_first():
+        with case.factory() as session:
+            result = first(session)
+            first_locked.set()
+            assert release.wait(10), "First transaction was not released"
+            session.commit()
+            return result
+
+    def run_second():
+        assert first_locked.wait(10), "First command did not obtain its lock"
+        with case.factory() as session:
+            second_started.set()
+            result = second(session)
+            session.commit()
+            return result
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        leading = pool.submit(run_first)
+        trailing = pool.submit(run_second)
+        try:
+            assert second_started.wait(10), "Second transaction did not start"
+        finally:
+            release.set()
+        return leading.result(timeout=15), trailing.result(timeout=15)
+
+
+@pytest.mark.parametrize("first_action", ["acknowledge", "sla"])
+def test_t12_each_postgres_commit_order(pg_case, first_action):
+    set_status(
+        pg_case,
+        "assigned",
+        acknowledged_at=None,
+        acknowledgment_deadline_at=NOW - timedelta(minutes=1),
+    )
+
+    def acknowledge(session):
+        return AcknowledgmentService(session).acknowledge(
+            pg_case.users["handler"],
+            pg_case.incident_id,
+            AcknowledgeRequest(expected_version=1),
+            request_id=uuid4(),
+        )
+
+    def sla(session):
+        return SlaEscalationService(session).check(now=NOW)
+
+    commands = (acknowledge, sla) if first_action == "acknowledge" else (sla, acknowledge)
+    run_in_lock_order(pg_case, *commands)
+    with pg_case.factory() as session:
+        incident = session.get(Incident, pg_case.incident_id)
+        count = session.scalar(
+            sa.select(sa.func.count())
+            .select_from(Escalation)
+            .where(Escalation.incident_id == incident.id)
+        )
+        assert incident.acknowledged_at is not None
+        assert count == (0 if first_action == "acknowledge" else 1)
+        assert SlaEscalationService(session).check(now=NOW)[1] == 0
+
+
+@pytest.mark.parametrize("first_action", ["priority", "sla"])
+def test_priority_change_racing_sla_preserves_old_escalation(pg_case, first_action):
+    set_status(
+        pg_case,
+        "assigned",
+        acknowledged_at=None,
+        reported_at=NOW - timedelta(minutes=20),
+        acknowledgment_deadline_at=NOW - timedelta(minutes=5),
+    )
+
+    def priority(session):
+        return PriorityChangeService(session).change(
+            pg_case.users["admin"],
+            pg_case.incident_id,
+            PriorityChangeRequest(expected_version=1, priority="p3", reason="Risk reassessed"),
+            request_id=uuid4(),
+        )
+
+    def sla(session):
+        return SlaEscalationService(session).check(now=NOW)
+
+    commands = (priority, sla) if first_action == "priority" else (sla, priority)
+    run_in_lock_order(pg_case, *commands)
+    with pg_case.factory() as session:
+        incident = session.get(Incident, pg_case.incident_id)
+        records = session.scalars(
+            sa.select(Escalation).where(Escalation.incident_id == incident.id)
+        ).all()
+        assert incident.priority == "p3"
+        assert incident.acknowledgment_deadline_at == NOW + timedelta(hours=7, minutes=40)
+        assert len(records) == (0 if first_action == "priority" else 1)
+        if records:
+            assert records[0].priority == "p1"
+        assert SlaEscalationService(session).check(now=NOW)[1] == 0

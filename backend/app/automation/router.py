@@ -63,10 +63,10 @@ class EvaluateResponse(BaseModel):
 
     incident_id: uuid.UUID
     status: str
-    severity: str
-    priority: str
-    department_id: uuid.UUID
-    rule_id: str
+    severity: str | None
+    priority: str | None
+    department_id: uuid.UUID | None
+    rule_id: str | None
     rule_version: int
     reason: str
     triage_required: bool
@@ -481,72 +481,73 @@ def evaluate_internal_event(
         try:
             import sqlalchemy as sa
 
-            from app.auth.seed_demo import DEMO_DEPARTMENTS
             from app.incidents.models import Incident
             from app.models import Department
             from app.rules.engine import evaluate_incident
+            from app.sla.policy import calculate_deadline
 
             if not sa.inspect(db.bind).has_table("incidents"):
-                # Contract-only tests deliberately create just the outbox schema.
                 database_event = False
                 incident = None
             else:
-                incident = db.get(Incident, incident_id)
+                incident = db.get(
+                    Incident, incident_id, populate_existing=True, with_for_update=True
+                )
             if incident is None and database_event:
                 raise HTTPException(status_code=404, detail="Incident for outbox event not found")
             if incident is not None:
-                rule_res = evaluate_incident(incident.category, incident.answers or {})
-
-                dept = None
-                if rule_res.department:
-                    dept = db.scalar(
-                        sa.select(Department).where(Department.name == rule_res.department)
-                    )
-
-                dept_map = {name: did for did, name in DEMO_DEPARTMENTS}
-                department_id = (
-                    dept.id
-                    if dept
-                    else dept_map.get(
-                        rule_res.department,
-                        uuid.UUID("20000000-0000-4000-8000-000000000001"),
-                    )
+                record = db.scalar(
+                    sa.select(OutboxEvent).where(OutboxEvent.id == event_id).with_for_update()
                 )
+                if record.evaluation_result is not None:
+                    return EvaluateResponse(**record.evaluation_result)
 
-                severity = rule_res.severity or "medium"
-                priority = (rule_res.priority or "p2").upper()
-                rule_id = rule_res.rule_id or "demo-v1"
-                reason = rule_res.reason
+                # Create already classifies atomically. Only untouched legacy records
+                # may need their first classification. Never overwrite human decisions.
+                if (
+                    record.event_type == "incident.reported"
+                    and incident.version == 1
+                    and incident.status == "reported"
+                    and incident.rule_evaluation is None
+                ):
+                    result = evaluate_incident(incident.category, incident.answers or {})
+                    department = db.scalar(
+                        sa.select(Department).where(Department.name == result.department)
+                    )
+                    if department is None:
+                        raise HTTPException(
+                            status_code=409, detail="Classification department missing"
+                        )
+                    incident.severity = result.severity
+                    incident.priority = result.priority
+                    incident.department_id = department.id
+                    incident.triage_required = result.triage_required
+                    incident.rule_evaluation = {**result.model_dump(), "run_id": payload.run_id}
+                    reported_at = incident.reported_at
+                    if reported_at.tzinfo is None:
+                        reported_at = reported_at.replace(tzinfo=UTC)
+                    incident.acknowledgment_deadline_at = (
+                        calculate_deadline(reported_at, result.priority)
+                        if result.priority
+                        else None
+                    )
 
-                incident.severity = rule_res.severity or incident.severity
-                incident.priority = (rule_res.priority or incident.priority or "p2").lower()
-                incident.department_id = department_id
-                incident.triage_required = rule_res.triage_required
-                incident.rule_evaluation = {
-                    "rule_id": rule_res.rule_id,
-                    "severity": rule_res.severity,
-                    "priority": rule_res.priority,
-                    "department": rule_res.department,
-                    "reason": rule_res.reason,
-                    "triage_required": rule_res.triage_required,
-                    "safety_flags": list(rule_res.safety_flags) if rule_res.safety_flags else [],
-                    "run_id": payload.run_id,
-                }
+                classification = incident.rule_evaluation or {}
+                response = EvaluateResponse(
+                    incident_id=incident_id,
+                    status=incident.status,
+                    severity=incident.severity,
+                    priority=incident.priority.upper() if incident.priority else None,
+                    department_id=incident.department_id,
+                    rule_id=classification.get("rule_id"),
+                    rule_version=1,
+                    reason=classification.get("reason") or "Existing classification preserved",
+                    triage_required=incident.triage_required,
+                    incident_version=incident.version,
+                )
+                record.evaluation_result = response.model_dump(mode="json")
                 db.commit()
-
-                eval_result = {
-                    "incident_id": incident_id,
-                    "status": incident.status,
-                    "severity": severity,
-                    "priority": priority,
-                    "department_id": department_id,
-                    "rule_id": rule_id,
-                    "rule_version": 1,
-                    "reason": reason,
-                    "triage_required": rule_res.triage_required,
-                    "incident_version": incident.version,
-                }
-                return EvaluateResponse(**eval_result)
+                return response
         except HTTPException:
             raise
         except Exception as exc:
