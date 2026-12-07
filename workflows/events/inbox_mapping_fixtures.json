@@ -1,0 +1,239 @@
+{
+  "mappings": [
+    {
+      "event_type": "incident.reported",
+      "kind": "incident_reported",
+      "target_role": "reporter",
+      "portal": "reporter",
+      "deep_link_template": "/incidents/{incident_id}",
+      "condition": "always"
+    },
+    {
+      "event_type": "incident.reported",
+      "kind": "triage_required",
+      "target_role": "triage_manager",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "triage_required == true"
+    },
+    {
+      "event_type": "incident.reported",
+      "kind": "p1_alert",
+      "target_role": "department_manager",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "triage_required == false and priority == 'p1'"
+    },
+    {
+      "event_type": "incident.assigned",
+      "kind": "incident_assigned",
+      "target_role": "assigned_handler",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "assigned_handler_id != null"
+    },
+    {
+      "event_type": "incident.assigned",
+      "kind": "incident_assigned",
+      "target_role": "department_manager",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "assigned_handler_id == null"
+    },
+    {
+      "event_type": "incident.priority_changed",
+      "kind": "p1_alert",
+      "target_role": "department_manager",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "priority == 'p1'"
+    },
+    {
+      "event_type": "incident.priority_changed",
+      "kind": "p1_alert",
+      "target_role": "assigned_handler",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "priority == 'p1' and assigned_handler_id != null"
+    },
+    {
+      "event_type": "incident.priority_changed",
+      "kind": "priority_changed",
+      "target_role": "assigned_handler",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "priority != 'p1' and assigned_handler_id != null"
+    },
+    {
+      "event_type": "incident.priority_changed",
+      "kind": "priority_changed",
+      "target_role": "department_manager",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "priority != 'p1' and assigned_handler_id == null"
+    },
+    {
+      "event_type": "incident.state_changed",
+      "kind": "public_state_updated",
+      "target_role": "reporter",
+      "portal": "reporter",
+      "deep_link_template": "/incidents/{incident_id}",
+      "condition": "public_state in ('reported','assigned','in_progress','resolved','closed','reopened')"
+    },
+    {
+      "event_type": "sla.escalated",
+      "kind": "sla_escalated",
+      "target_role": "department_manager",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "always"
+    },
+    {
+      "event_type": "sla.escalated",
+      "kind": "sla_escalated",
+      "target_role": "assigned_handler",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "assigned_handler_id != null"
+    },
+    {
+      "event_type": "incident.commented",
+      "kind": "public_comment_added",
+      "target_role": "reporter",
+      "portal": "reporter",
+      "deep_link_template": "/incidents/{incident_id}",
+      "condition": "visibility == 'public' and author_role != 'reporter'"
+    },
+    {
+      "event_type": "incident.commented",
+      "kind": "public_comment_added",
+      "target_role": "assigned_handler",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "visibility == 'public' and author_role == 'reporter'"
+    },
+    {
+      "event_type": "incident.commented",
+      "kind": "internal_note_added",
+      "target_role": "assigned_handler",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "visibility == 'internal'"
+    },
+    {
+      "event_type": "incident.supplemented",
+      "kind": "incident_supplemented",
+      "target_role": "assigned_handler",
+      "portal": "staff",
+      "deep_link_template": "/staff/incidents/{incident_id}",
+      "condition": "always"
+    }
+  ],
+  "sample_dtos": [
+    {
+      "id": "71000000-0000-4000-8000-000000000001",
+      "event_id": "d69996e8-ae76-44d4-a396-41694498feb3",
+      "event_type": "incident.reported",
+      "kind": "incident_reported",
+      "incident_id": "2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "recipient_user_id": "10000000-0000-4000-8000-000000000001",
+      "title": "[CIM] Đã tiếp nhận sự cố #2ee24992",
+      "summary": "Báo cáo danh mục Rò rỉ nước đã được tiếp nhận và đang chờ xử lý.",
+      "deep_link": "/incidents/2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "is_read": false,
+      "read_at": null,
+      "occurred_at": "2026-11-02T09:30:00Z",
+      "created_at": "2026-11-02T09:30:00Z"
+    },
+    {
+      "id": "71000000-0000-4000-8000-000000000002",
+      "event_id": "a1112222-3333-4444-5555-666677778888",
+      "event_type": "incident.assigned",
+      "kind": "incident_assigned",
+      "incident_id": "2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "recipient_user_id": "10000000-0000-4000-8000-000000000002",
+      "title": "[CIM] Phân công xử lý sự cố #2ee24992",
+      "summary": "Sự cố thuộc Cơ sở vật chất (mức P2) đã được phân công xử lý.",
+      "deep_link": "/staff/incidents/2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "is_read": false,
+      "read_at": null,
+      "occurred_at": "2026-11-02T09:35:00Z",
+      "created_at": "2026-11-02T09:35:00Z"
+    },
+    {
+      "id": "71000000-0000-4000-8000-000000000003",
+      "event_id": "b2223333-4444-5555-6666-777788889999",
+      "event_type": "incident.priority_changed",
+      "kind": "p1_alert",
+      "incident_id": "2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "recipient_user_id": "10000000-0000-4000-8000-000000000003",
+      "title": "[CIM KHẨN CẤP] Sự cố P1 #2ee24992",
+      "summary": "Sự cố khẩn cấp P1 tại Điện và an toàn cần được kiểm tra và điều phối ngay.",
+      "deep_link": "/staff/incidents/2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "is_read": false,
+      "read_at": null,
+      "occurred_at": "2026-11-02T09:40:00Z",
+      "created_at": "2026-11-02T09:40:00Z"
+    },
+    {
+      "id": "71000000-0000-4000-8000-000000000004",
+      "event_id": "c3334444-5555-6666-7777-888899990000",
+      "event_type": "sla.escalated",
+      "kind": "sla_escalated",
+      "incident_id": "2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "recipient_user_id": "10000000-0000-4000-8000-000000000003",
+      "title": "[CIM SLA] Cảnh báo quá hạn tiếp nhận #2ee24992",
+      "summary": "Sự cố #2ee24992 (mức P1) đã quá hạn SLA tiếp nhận và được nâng cấp.",
+      "deep_link": "/staff/incidents/2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "is_read": false,
+      "read_at": null,
+      "occurred_at": "2026-11-02T09:45:00Z",
+      "created_at": "2026-11-02T09:45:00Z"
+    },
+    {
+      "id": "71000000-0000-4000-8000-000000000005",
+      "event_id": "d4445555-6666-4777-8888-999900001111",
+      "event_type": "incident.state_changed",
+      "kind": "public_state_updated",
+      "incident_id": "2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "recipient_user_id": "10000000-0000-4000-8000-000000000001",
+      "title": "[CIM] Cập nhật sự cố #2ee24992: Đang trong quá trình xử lý",
+      "summary": "Trạng thái sự cố của bạn đã chuyển sang: Đang trong quá trình xử lý.",
+      "deep_link": "/incidents/2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "is_read": false,
+      "read_at": null,
+      "occurred_at": "2026-11-02T09:50:00Z",
+      "created_at": "2026-11-02T09:50:00Z"
+    },
+    {
+      "id": "71000000-0000-4000-8000-000000000006",
+      "event_id": "e5556666-7777-4888-9999-000011112222",
+      "event_type": "incident.commented",
+      "kind": "public_comment_added",
+      "incident_id": "2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "recipient_user_id": "10000000-0000-4000-8000-000000000001",
+      "title": "[CIM] Phản hồi công khai mới #2ee24992",
+      "summary": "Sự cố #2ee24992 vừa có phản hồi công khai mới.",
+      "deep_link": "/incidents/2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "is_read": false,
+      "read_at": null,
+      "occurred_at": "2026-11-02T09:55:00Z",
+      "created_at": "2026-11-02T09:55:00Z"
+    },
+    {
+      "id": "71000000-0000-4000-8000-000000000007",
+      "event_id": "f6667777-8888-4999-aaaa-111122223333",
+      "event_type": "incident.supplemented",
+      "kind": "incident_supplemented",
+      "incident_id": "2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "recipient_user_id": "10000000-0000-4000-8000-000000000002",
+      "title": "[CIM] Bổ sung thông tin sự cố #2ee24992",
+      "summary": "Người báo cáo vừa bổ sung thông tin mới cho sự cố #2ee24992.",
+      "deep_link": "/staff/incidents/2ee24992-34d3-4955-9e5c-f7446fd42393",
+      "is_read": false,
+      "read_at": null,
+      "occurred_at": "2026-11-02T10:00:00Z",
+      "created_at": "2026-11-02T10:00:00Z"
+    }
+  ]
+}

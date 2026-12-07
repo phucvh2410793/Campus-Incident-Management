@@ -491,3 +491,8 @@ published workflow. Restart n8n after publishing workflows with its CLI.
   second message. This uses a local SMTP capture fixture, not an external mailbox.
 - Actual n8n webhook and SMTP capture were verified separately. The test environment
   was removed after verification. Production mail delivery is outside this demo.
+
+### N5-NC9 Personal Inbox Verification
+
+- `GET /api/v1/inbox`, `GET /api/v1/inbox/unread-count`, `POST /api/v1/inbox/{id}/read`, `POST /api/v1/inbox/read-all`, and `GET /api/v1/inbox/{id}/open` are verified by `backend/tests/test_automation_inbox.py`.
+- Event evaluation (`POST /internal/events/{id}/evaluate`) and `POST /internal/inbox/dispatch` materialize deduplicated `(event_id, recipient_user_id)` inbox items without leaking evidence or private incident content and keep `is_read` decoupled from email delivery outcomes.
