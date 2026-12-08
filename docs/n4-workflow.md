@@ -116,3 +116,22 @@ The state diagram is a Mermaid `stateDiagram-v2` in `docs/runbooks/workflow-life
 The runbook in the same file covers preparation (backend at `http://localhost:8000`, demo accounts from seed, bearer token from `POST /api/v1/auth/login`, token expires after 8 hours with no refresh endpoint), the general rules (`expected_version` on every write, 404 out of scope, 403 wrong role, 409 invalid transition or stale version, 422 invalid body, timestamps kept on return/reopen, only assign publishes an outbox event, every write writes an AuditLog), and nine numbered operations: assign, acknowledge, resolve, close, return, reopen, disposition, public/internal comments, and reading history/audit. It ends with an acceptance walkthrough that drives one incident from `reported` through assign, acknowledge, comments, resolve, close, reopen, resolve again and close again (version 1 to 10), checks the reporter timeline hides internal data, and exercises the error cases (422, 403, 404, 409), plus a troubleshooting table for the common error codes.
 
 Code: no production code changed. Tests: none added in W11. The behavior the runbook describes is covered by the W6–W10 tests: 45 transition/disposition cases, 6 concurrency cases, 3 integration cases, 3 transfer-visibility cases and 4 negative lifecycle cases.
+
+## W12 regression and endpoint freeze
+
+No new feature, transition or endpoint, and no contract change. W12 is regression and freeze: prove the lifecycle still works on real PostgreSQL after the other areas' W12 work, and freeze the N4 endpoints before handover (2027-01-04).
+
+Regression run on 2026-12-08: the full backend suite on real PostgreSQL (Docker Compose, database `campus_incident_test`, `alembic upgrade head`; `TEST_DATABASE_URL` and `DATABASE_URL` both point at the test database, because Alembic reads `DATABASE_URL`). Result: 662 passed, 5 failed in 54.16s. All five failures are outside N4 code: one N1 backup/restore test fails because `pg_dump` is not on PATH on Windows; one N1 contract test fails because `docs/openapi.json` is missing four N3 endpoints (`rule-evaluations`, `triage`, `reevaluate`, `rules/versions/{version_id}/activate`); three N2 tests fail because the test database has no demo-seeded departments (`Department not found: Cơ sở vật chất`). All N4 workflow tests pass: 45 transition/disposition cases, 6 concurrency cases, 3 integration cases, 3 transfer-visibility cases and 4 negative lifecycle cases.
+
+The run found one real N4 failure and fixed it. The W8 integration test file was still the pre-W10 version: it still had the `apply_rule` stand-in and asserted `priority` and `department_id` are `None` at creation, even though the W10 section above says the stand-in was dropped. Since N3's rule integration merged (PR #54), creation itself runs the demo-v1 engine, so the water-leak-near-electricity incident comes back from `POST /api/v1/incidents` as R03, priority p1, severity high, department "Cơ sở vật chất". The fix removes `apply_rule` (and its now-unused imports) and asserts those four values directly from the create response; the rest of the flow is unchanged (version 1 to 8, assign → acknowledge → comment → resolve → close → reopen → disposition). Re-run of the file: 3 passed, ruff clean.
+
+Frozen N4 endpoints: from W12 on, these keep their request/response shapes, error codes and transition edges unless a new decision is recorded here:
+
+- `POST /api/v1/incidents/{incident_id}/assign`
+- `POST /api/v1/incidents/{incident_id}/acknowledge`
+- `POST /api/v1/incidents/{incident_id}/transitions`
+- `POST /api/v1/incidents/{incident_id}/disposition`
+- `POST /api/v1/incidents/{incident_id}/comments`
+- `GET /api/v1/incidents/{incident_id}/comments`
+
+Code: no production code changed; the integration test file `backend/tests/test_workflow_integration_pg.py` was updated to the integrated create flow. Tests: `python -m pytest tests/ -q` from backend with `TEST_DATABASE_URL` pointing at `campus_incident_test`; the full suite is 662 passed, 5 failed (all outside N4).
