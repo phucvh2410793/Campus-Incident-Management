@@ -475,7 +475,7 @@ class SmtpTestEmailSender:
             smtp = smtplib.SMTP(
                 os.environ["CIM_SMTP_HOST"], int(os.getenv("CIM_SMTP_PORT", "1025")), timeout=10
             )
-        except OSError, smtplib.SMTPException:
+        except (OSError, smtplib.SMTPException):
             return EmailDispatchResult(
                 status="failed", error_message="Test SMTP unavailable before sending"
             )
@@ -485,7 +485,7 @@ class SmtpTestEmailSender:
             return EmailDispatchResult(
                 status="sent", provider_message_id=str(message["Message-ID"])
             )
-        except OSError, smtplib.SMTPException:
+        except (OSError, smtplib.SMTPException):
             return EmailDispatchResult(
                 status="uncertain", error_message="Test SMTP delivery outcome unknown"
             )

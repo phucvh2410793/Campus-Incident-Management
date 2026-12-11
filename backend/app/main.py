@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.admin.catalog_router import router as catalog_router
 from app.admin.router import router as admin_router
 from app.auth.errors import UnauthenticatedError, unauthenticated_response
 from app.auth.router import router as auth_router
@@ -45,6 +46,7 @@ app.add_exception_handler(UnauthenticatedError, unauthenticated_response)
 # Authentication routes: login and other auth endpoints.
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(catalog_router)
 
 # Internal service routes: n8n automation and callback endpoints (N5 ownership).
 app.include_router(internal_router)
@@ -59,7 +61,7 @@ app.add_middleware(
     CORSMiddleware,
     expose_headers=["X-Request-ID"],
     allow_origins=settings.cors_origins,
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
 )

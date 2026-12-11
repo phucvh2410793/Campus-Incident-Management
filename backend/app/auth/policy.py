@@ -125,6 +125,52 @@ class IncidentPolicy:
         return or_(*scopes)
 
 
+class DraftPolicy:
+    """Owner-only scope policy for saved incident drafts (N1-NC10)."""
+
+    def can_view(self, principal: Principal, owner_id: UUID | str) -> bool:
+        if principal.role not in ROLES:
+            return False
+        return principal.user_id == str(owner_id)
+
+    def evaluate(
+        self, principal: Principal, owner_id: UUID | str, action: str
+    ) -> AccessDecision:
+        if not self.can_view(principal, owner_id):
+            return AccessDecision(False, "not_found", 404)
+        if action in {"view", "edit", "submit", "delete"}:
+            return AccessDecision(True)
+        return AccessDecision(False, "forbidden", 403)
+
+    def visible_clause(self, principal: Principal, owner_column) -> ColumnElement[bool]:
+        if principal.role not in ROLES:
+            return false()
+        return owner_column == UUID(principal.user_id)
+
+
+class InboxPolicy:
+    """Recipient-only scope policy for in-app user inbox notifications (N1-NC10)."""
+
+    def can_view(self, principal: Principal, recipient_id: UUID | str) -> bool:
+        if principal.role not in ROLES:
+            return False
+        return principal.user_id == str(recipient_id)
+
+    def evaluate(
+        self, principal: Principal, recipient_id: UUID | str, action: str
+    ) -> AccessDecision:
+        if not self.can_view(principal, recipient_id):
+            return AccessDecision(False, "not_found", 404)
+        if action in {"view", "mark_read"}:
+            return AccessDecision(True)
+        return AccessDecision(False, "forbidden", 403)
+
+    def visible_clause(self, principal: Principal, recipient_column) -> ColumnElement[bool]:
+        if principal.role not in ROLES:
+            return false()
+        return recipient_column == UUID(principal.user_id)
+
+
 def get_principal(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> Principal:

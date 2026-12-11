@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     )
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     evidence_dir: Path = Path("private_evidence")
+    session_cookie_name: str = "cim_session"
+    session_cookie_secure: bool = False
 
 
 @lru_cache

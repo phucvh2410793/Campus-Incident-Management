@@ -12,6 +12,7 @@ class Department(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(sa.String(120), unique=True)
+    is_active: Mapped[bool] = mapped_column(sa.Boolean, server_default=sa.true(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now()
     )
@@ -40,6 +41,8 @@ class User(Base):
 
 # Register all persistence models for Alembic autogeneration.
 from app.admin.models import AdminAuditLog as AdminAuditLog  # noqa: E402, F401
+from app.admin.models import IncidentCategory as IncidentCategory  # noqa: E402, F401
+from app.admin.models import Location as Location  # noqa: E402, F401
 from app.auth.models import Session as Session  # noqa: E402, F401
 from app.automation.models import Notification as Notification  # noqa: E402, F401
 from app.automation.models import OutboxEvent as OutboxEvent  # noqa: E402, F401
