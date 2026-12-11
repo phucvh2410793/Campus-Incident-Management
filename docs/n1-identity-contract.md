@@ -139,3 +139,26 @@ W12 hoàn tất các điều kiện nghiệm thu cuối cùng trước mốc 04/
   - **Audit Trail:** Mọi thao tác quản trị tài khoản và phân quyền ghi vết không thể sửa xóa trong `admin_audit_logs`.
 - **Đóng băng hợp đồng N1:** Toàn bộ model, migration, router auth/admin, runbook và test suite được đóng băng, test xanh 100%, sẵn sàng bàn giao cho các mảng N2–N7 và hội đồng bảo vệ.
 
+## Bản mở rộng 2 tuần (N1-NC9 & N1-NC10)
+
+### 1. Khôi phục phiên sau refresh (`N1-NC9-01`)
+- `POST /api/v1/auth/login` vẫn trả `access_token` (Bearer) trong JSON và đồng thời thiết lập cookie `HttpOnly; SameSite=Lax; Path=/api/v1` (`cim_session`) để trình duyệt không lưu token vào `localStorage`/`sessionStorage`.
+- `POST /api/v1/auth/refresh` đọc cookie `cim_session` (hoặc Bearer token hợp lệ), xác thực session còn hạn và chưa bị thu hồi trong `user_sessions`, xoay vòng `token_hash` mới và cấp lại `access_token` + `user`.
+- `POST /api/v1/auth/logout` và `lock_user` / đổi role-department thu hồi session trong DB và xóa cookie `cim_session`, khiến lần refresh tiếp theo nhận `401 unauthenticated` và frontend chuyển về `/login`.
+
+### 2. Danh mục động & Địa điểm (`N1-NC9-01`, `N1-NC9-02`)
+- Migration mới riêng biệt `n1_nc9_catalog` (nối sau `n3w12_event_snapshot`, không sửa migration cũ) thêm `departments.is_active`, bảng `incident_categories` và bảng `locations` (`building` -> `area` -> `room`).
+- **Admin API (`/api/v1/admin/*`, role `administrator`, ghi `admin_audit_logs`):**
+  - `PATCH /departments/{id}`: đổi tên hoặc vô hiệu hóa (`is_active=false`).
+  - `GET/POST /categories`, `PATCH /categories/{id}`: CRUD và ngừng dùng danh mục (`is_active=false`) mà không xóa ID/code cũ.
+  - `GET/POST /locations`, `PATCH /locations/{id}`: CRUD và ngừng dùng địa điểm, kiểm tra phân cấp cha-con.
+  - `PATCH /users/{id}` hỗ trợ thêm `display_name`, `password` (thu hồi session cũ, không ghi hash vào audit), và `GET /users?q=...`, `GET /audit-logs`.
+- **Active Lookup API (`/api/v1/catalog/*`, mọi user đã đăng nhập):** `GET /catalog/categories`, `GET /catalog/departments`, `GET /catalog/locations`.
+- **Fixture dùng chung:** [docs/fixtures/catalog.json](fixtures/catalog.json).
+
+### 3. Policy mở rộng & Seed đủ bộ phận (`N1-NC10-01`, `N1-NC10-02`)
+- `DraftPolicy` (`app/auth/policy.py`): chỉ chủ sở hữu (`owner_id`) mới được xem, sửa, gửi hoặc xóa bản nháp; truy cập chéo trả `404 not_found`.
+- `InboxPolicy` (`app/auth/policy.py`): chỉ người nhận (`recipient_id`) mới được xem và đánh dấu đã đọc thông báo trong hộp thư cá nhân; truy cập chéo trả `404 not_found`.
+- `app/auth/seed_extension.py`: seed idempotent 8 danh mục, 8 địa điểm mẫu và handler hoạt động cho toàn bộ 4 phòng ban demo (`handler.safety@demo.invalid`, `handler.it@demo.invalid`, `handler.triage@demo.invalid`).
+- Kiểm thử tự động mới: `backend/tests/test_n1_nc9_session_and_catalog.py` và `backend/tests/test_n1_nc10_policies_and_seed.py`.
+

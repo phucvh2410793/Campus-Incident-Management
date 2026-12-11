@@ -32,6 +32,7 @@ export interface DemoSession {
 }
 
 let session: DemoSession | null = null
+let restorePromise: Promise<DemoSession | null> | null = null
 
 export const demoClient = {
   // N6-W11: Đặt lại dữ liệu demo người báo cáo về trạng thái gốc
@@ -53,6 +54,7 @@ export const demoClient = {
       const resp = await fetch('/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ email, password }),
       })
       if (!resp.ok) {
@@ -75,11 +77,47 @@ export const demoClient = {
     return session
   },
 
+  async restoreSession(): Promise<DemoSession | null> {
+    if (staffApiAdapter.getMode() !== 'real' || typeof fetch === 'undefined') {
+      return session
+    }
+    if (session) return session
+    if (restorePromise) return restorePromise
+    restorePromise = (async () => {
+      try {
+        const resp = await fetch('/api/v1/auth/refresh', {
+          method: 'POST',
+          credentials: 'include',
+        })
+        if (resp.ok) {
+          const data = await resp.json()
+          session = { user: data.user, accessToken: data.access_token }
+          staffApiAdapter.setBearerToken(data.access_token)
+          reporterApiAdapter.setBearerToken(data.access_token)
+          return session
+        }
+        if (resp.status === 401) {
+          session = null
+          staffApiAdapter.setBearerToken(null)
+          reporterApiAdapter.setBearerToken(null)
+          return null
+        }
+      } catch {
+        // Network error during restore
+      }
+      return null
+    })().finally(() => {
+      restorePromise = null
+    })
+    return restorePromise
+  },
+
   async getMe(): Promise<UserSummary | null> {
     if (!session?.accessToken) return null
     try {
       const resp = await fetch('/api/v1/auth/me', {
         headers: { 'Authorization': `Bearer ${session.accessToken}` },
+        credentials: 'include',
       })
       if (resp.ok) {
         const user = await resp.json()
@@ -87,7 +125,7 @@ export const demoClient = {
         return user
       }
       if (resp.status === 401) {
-        this.logout()
+        await this.logout()
         return null
       }
     } catch {
@@ -102,11 +140,12 @@ export const demoClient = {
     staffApiAdapter.setBearerToken(null)
     reporterApiAdapter.setBearerToken(null)
 
-    if (token && typeof fetch !== 'undefined') {
+    if (typeof fetch !== 'undefined') {
       try {
         await fetch('/api/v1/auth/logout', {
           method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}` },
+          credentials: 'include',
+          headers: token ? { 'Authorization': `Bearer ${token}` } : {},
         })
       } catch {
         // Best effort

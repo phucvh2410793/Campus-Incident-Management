@@ -8,9 +8,9 @@ from sqlalchemy.orm import Session as DBSession
 
 from app.auth.dependencies import (
     AuthenticatedSession,
-    get_authenticated_session,
     get_current_user,
     get_db,
+    get_refresh_session,
 )
 from app.auth.errors import auth_request_id
 from app.auth.models import Session as UserSession
@@ -26,6 +26,7 @@ from app.auth.security import (
     hash_session_token,
     verify_password,
 )
+from app.core.config import get_settings
 from app.models import User
 
 router = APIRouter(
@@ -34,6 +35,31 @@ router = APIRouter(
 )
 
 SESSION_DURATION_HOURS = 8
+SESSION_COOKIE_PATH = "/api/v1/auth"
+
+
+def set_session_cookie(response: Response, token: str) -> None:
+    settings = get_settings()
+    response.set_cookie(
+        key=settings.session_cookie_name,
+        value=token,
+        max_age=SESSION_DURATION_HOURS * 3600,
+        httponly=True,
+        samesite="lax",
+        secure=settings.session_cookie_secure,
+        path=SESSION_COOKIE_PATH,
+    )
+
+
+def clear_session_cookie(response: Response) -> None:
+    settings = get_settings()
+    response.delete_cookie(
+        key=settings.session_cookie_name,
+        path=SESSION_COOKIE_PATH,
+        httponly=True,
+        samesite="lax",
+        secure=settings.session_cookie_secure,
+    )
 
 
 def user_response(user: User) -> UserResponse:
@@ -129,11 +155,45 @@ def login(
 
     db.add(session)
     db.commit()
+    set_session_cookie(response, token)
 
     return LoginResponse(
         access_token=token,
         expires_at=expires_at,
         user=user_response(user),
+    )
+
+
+@router.post(
+    "/refresh",
+    response_model=LoginResponse,
+    responses={
+        200: {"model": LoginResponse, "description": "Khôi phục và xoay vòng phiên đăng nhập"},
+        401: {
+            "model": ErrorResponse,
+            "description": "Phiên không hợp lệ, hết hạn hoặc đã bị thu hồi",
+        },
+    },
+)
+def refresh_session(
+    auth: Annotated[AuthenticatedSession, Depends(get_refresh_session)],
+    db: Annotated[DBSession, Depends(get_db)],
+    request: Request,
+    response: Response,
+) -> LoginResponse:
+    """Restore session after browser refresh using cookie or Bearer token and rotate token."""
+    new_token = create_session_token()
+    new_expires_at = datetime.now(UTC) + timedelta(hours=SESSION_DURATION_HOURS)
+    auth.session.token_hash = hash_session_token(new_token)
+    auth.session.expires_at = new_expires_at
+    db.commit()
+
+    response.headers["X-Request-ID"] = auth_request_id(request)
+    set_session_cookie(response, new_token)
+    return LoginResponse(
+        access_token=new_token,
+        expires_at=new_expires_at,
+        user=user_response(auth.user),
     )
 
 
@@ -169,12 +229,13 @@ def get_me(
     },
 )
 def logout(
-    auth: Annotated[AuthenticatedSession, Depends(get_authenticated_session)],
+    auth: Annotated[AuthenticatedSession, Depends(get_refresh_session)],
     db: Annotated[DBSession, Depends(get_db)],
     request: Request,
     response: Response,
 ):
     auth.session.revoked_at = datetime.now(UTC)
     db.commit()
+    clear_session_cookie(response)
     response.headers["X-Request-ID"] = auth_request_id(request)
     return None

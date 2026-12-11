@@ -15,14 +15,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, func, inspect, select
 from sqlalchemy.orm import Session
 
+from app.admin.models import IncidentCategory, Location
 from app.auth.security import verify_password
 from app.models import Department, User
 
 
-def verify_database_restore(db_url: str | None = None, password: str | None = None) -> bool:
+def verify_database_restore(
+    db_url: str | None = None,
+    password: str | None = None,
+    *,
+    require_catalog: bool = False,
+) -> bool:
     url = db_url or os.environ.get("DATABASE_URL") or os.environ.get("TEST_DATABASE_URL")
     password = password or os.environ.get("CIM_LARGE_SEED_PASSWORD")
     if not url or not password:
@@ -70,6 +76,16 @@ def verify_database_restore(db_url: str | None = None, password: str | None = No
                 print(f"[!] Role '{role}' user '{test_user.email}' did not match password.")
                 all_passed = False
 
+        inspector = inspect(engine)
+        tables = set(inspector.get_table_names())
+        if {"incident_categories", "locations"} <= tables:
+            cat_count = session.scalar(select(func.count(IncidentCategory.id)))
+            loc_count = session.scalar(select(func.count(Location.id)))
+            print(f"[i] Found {cat_count} incident categories and {loc_count} locations.")
+            if require_catalog and (cat_count == 0 or loc_count == 0):
+                print("[✗] Catalog tables are empty after restore!", file=sys.stderr)
+                all_passed = False
+
         return all_passed
 
 
@@ -77,7 +93,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Verify database restore integrity and logins")
     parser.add_argument("--db-url", help="Database URL")
     parser.add_argument("--password", help="Large-seed password; prefer CIM_LARGE_SEED_PASSWORD")
+    parser.add_argument(
+        "--require-catalog",
+        action="store_true",
+        help="Fail if incident_categories or locations are empty",
+    )
     args = parser.parse_args()
 
-    success = verify_database_restore(args.db_url, args.password)
+    success = verify_database_restore(
+        args.db_url, args.password, require_catalog=args.require_catalog
+    )
     sys.exit(0 if success else 1)

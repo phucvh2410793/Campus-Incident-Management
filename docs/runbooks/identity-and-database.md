@@ -14,6 +14,16 @@ docker compose --profile demo run --rm seed-demo
 
 Seed demo tạo reporter, handler, department manager, triage manager và administrator. Mật khẩu lấy từ các biến `CIM_DEMO_*_PASSWORD` trong `.env`; chạy lại seed không tạo tài khoản trùng.
 
+Để seed thêm danh mục động, địa điểm mẫu và handler đủ cho mọi bộ phận (`N1-NC9/NC10`), chạy:
+
+```powershell
+cd backend
+.venv\Scripts\python.exe -m app.auth.seed_extension
+cd ..
+```
+
+Lệnh đọc `CIM_EXTENSION_HANDLER_PASSWORD` (hoặc `CIM_DEMO_HANDLER_PASSWORD`) từ môi trường và chạy idempotent.
+
 Nếu cần bộ dữ liệu lớn để thử quyền, đặt `CIM_LARGE_SEED_PASSWORD` trong phiên PowerShell, đặt `DATABASE_URL` tới database thử nghiệm, rồi chạy:
 
 ```powershell
@@ -45,4 +55,4 @@ cd backend
 cd ..
 ```
 
-`verify_restore.py` đếm phòng ban, tài khoản, kiểm bốn vai trò và xác minh mật khẩu của bộ seed lớn qua `CIM_LARGE_SEED_PASSWORD`. Nếu chỉ dùng seed demo, thử đăng nhập từng vai trò qua `POST /api/v1/auth/login` bằng mật khẩu riêng. Sau restore, kiểm tra inventory evidence theo hướng dẫn N2 trước khi mở backend.
+`verify_restore.py` đếm phòng ban, tài khoản, kiểm bốn vai trò, xác minh mật khẩu của bộ seed lớn qua `CIM_LARGE_SEED_PASSWORD`, và kiểm tra dữ liệu bảng `incident_categories` / `locations` (nếu đã chạy migration `n1_nc9_catalog`). Nếu chỉ dùng seed demo, thử đăng nhập từng vai trò qua `POST /api/v1/auth/login` bằng mật khẩu riêng. Sau restore, kiểm tra inventory evidence theo hướng dẫn N2 trước khi mở backend.
