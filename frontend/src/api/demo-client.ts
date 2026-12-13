@@ -9,6 +9,10 @@ import {
 import { staffApiAdapter, type AdapterMode } from './staff-api-adapter.ts'
 import { reporterApiAdapter, type ReporterAdapterMode } from './reporter-api-adapter.ts'
 import {
+  reporterExperienceAdapter,
+  type DraftPayload,
+} from './reporter-experience-adapter.ts'
+import {
   type CreateIncidentInput,
   type MockAttachmentInput,
   type PaginatedResult,
@@ -37,14 +41,21 @@ export const demoClient = {
   // N6-W11: Đặt lại dữ liệu demo người báo cáo về trạng thái gốc
   resetReporterDemoData(): void {
     reporterApiAdapter.reset()
+    reporterExperienceAdapter.reset()
   },
 
   currentSession: () => session,
 
   getAdapterMode: (): AdapterMode => staffApiAdapter.getMode(),
-  setAdapterMode: (mode: AdapterMode) => staffApiAdapter.setMode(mode),
+  setAdapterMode: (mode: AdapterMode) => {
+    staffApiAdapter.setMode(mode)
+    reporterExperienceAdapter.setMode(mode)
+  },
   getReporterAdapterMode: (): ReporterAdapterMode => reporterApiAdapter.getMode(),
-  setReporterAdapterMode: (mode: ReporterAdapterMode) => reporterApiAdapter.setMode(mode),
+  setReporterAdapterMode: (mode: ReporterAdapterMode) => {
+    reporterApiAdapter.setMode(mode)
+    reporterExperienceAdapter.setMode(mode)
+  },
   checkBackendHealth: () => staffApiAdapter.checkBackendHealth(),
 
   async login(email: string, password?: string): Promise<DemoSession> {
@@ -65,6 +76,7 @@ export const demoClient = {
       session = { user: data.user, accessToken: data.access_token }
       staffApiAdapter.setBearerToken(data.access_token)
       reporterApiAdapter.setBearerToken(data.access_token)
+      reporterExperienceAdapter.setBearerToken(data.access_token)
       return session
     }
 
@@ -72,6 +84,7 @@ export const demoClient = {
     session = { user: result.user, accessToken: result.access_token }
     staffApiAdapter.setBearerToken(result.access_token)
     reporterApiAdapter.setBearerToken(result.access_token)
+    reporterExperienceAdapter.setBearerToken(result.access_token)
     return session
   },
 
@@ -101,6 +114,7 @@ export const demoClient = {
     session = null
     staffApiAdapter.setBearerToken(null)
     reporterApiAdapter.setBearerToken(null)
+    reporterExperienceAdapter.setBearerToken(null)
 
     if (token && typeof fetch !== 'undefined') {
       try {
@@ -282,8 +296,59 @@ export const demoClient = {
     return staffApiAdapter.retryOutboxEvent(eventId, reason, session.user)
   },
 
+  // N6-NC10-01: Draft Server (N2), Phản hồi / Xác nhận (N4), Personal Inbox (N5)
+  async getReporterDraft() {
+    return reporterExperienceAdapter.getDraft(session?.user || null)
+  },
+
+  async saveReporterDraft(payload: DraftPayload, expectedVersion: number | null) {
+    return reporterExperienceAdapter.saveDraft(payload, expectedVersion, session?.user || null)
+  },
+
+  async deleteReporterDraft() {
+    return reporterExperienceAdapter.deleteDraft(session?.user || null)
+  },
+
+  async getReporterFeedback(incidentId: string) {
+    return reporterExperienceAdapter.getFeedback(incidentId, session?.user || null)
+  },
+
+  async replyInfoRequest(incidentId: string, requestId: string, replyText: string, expectedVersion: number) {
+    return reporterExperienceAdapter.replyInfoRequest(incidentId, requestId, replyText, expectedVersion, session?.user || null)
+  },
+
+  async confirmResolution(
+    incidentId: string,
+    decision: 'confirmed' | 'disagreed',
+    note: string,
+    expectedVersion: number
+  ) {
+    return reporterExperienceAdapter.confirmResolution(incidentId, decision, note, expectedVersion, session?.user || null)
+  },
+
+  async getPersonalInbox(params?: { unread_only?: boolean; limit?: number; cursor?: string }) {
+    return reporterExperienceAdapter.getInbox(session?.user || null, params)
+  },
+
+  async getInboxUnreadCount() {
+    return reporterExperienceAdapter.getUnreadCount(session?.user || null)
+  },
+
+  async markInboxRead(notificationId: string) {
+    return reporterExperienceAdapter.markInboxRead(notificationId, session?.user || null)
+  },
+
+  async markAllInboxRead() {
+    return reporterExperienceAdapter.markAllInboxRead(session?.user || null)
+  },
+
+  async openInboxDeepLink(notificationId: string) {
+    return reporterExperienceAdapter.openInboxDeepLink(notificationId, session?.user || null)
+  },
+
   resetDemoData(): void {
     staffApiAdapter.resetData()
     reporterApiAdapter.reset()
+    reporterExperienceAdapter.reset()
   },
 }

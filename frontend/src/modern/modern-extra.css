@@ -66,6 +66,112 @@
   border: 1px solid #f4cfd1;
   color: #a42f36;
 }
+.m-alert-box.success {
+  background: #e9f7f2;
+  border: 1px solid #a7dfcc;
+  color: #16654a;
+}
+.m-draft-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: #f7fbfd;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 18px;
+  font-size: 12px;
+  color: #45697c;
+}
+.m-draft-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.m-feedback-card {
+  background: #f7fbfd;
+  border: 1px solid #b9d7e4;
+  border-radius: 11px;
+  padding: 16px;
+  margin-bottom: 16px;
+  display: grid;
+  gap: 10px;
+}
+.m-feedback-card h4 {
+  margin: 0;
+  font-size: 13px;
+  color: #183d51;
+}
+.m-feedback-card p {
+  margin: 0;
+  font-size: 12px;
+  color: #45697c;
+  line-height: 1.55;
+}
+.m-inbox-list {
+  display: grid;
+}
+.m-inbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 20px;
+  border-top: 1px solid #edf3f5;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.m-inbox-row:hover {
+  background: #f5fafc;
+}
+.m-inbox-row.unread {
+  background: #f2fafd;
+}
+.m-inbox-dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #edf4f7;
+  color: #6c8795;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.m-inbox-dot.active {
+  background: #e1f3fa;
+  color: #075985;
+}
+.m-inbox-body {
+  flex: 1;
+  min-width: 0;
+}
+.m-inbox-body strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #183d51;
+}
+.m-inbox-body p {
+  margin: 4px 0 6px;
+  font-size: 12px;
+  color: #526f7f;
+  line-height: 1.5;
+}
+.m-inbox-body small {
+  font-size: 11px;
+  color: #8ba2ae;
+}
+.m-unread-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: #075985;
+  color: #fff;
+}
 .m-automation { padding: 24px 28px; margin-bottom: 24px; }
 .m-automation > h2 { margin: 0 0 12px; font-size: 20px; line-height: 1.4; }
 .m-automation > p { margin: 0 0 16px; line-height: 1.65; }
