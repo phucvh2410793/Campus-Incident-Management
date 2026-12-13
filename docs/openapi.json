@@ -1546,49 +1546,315 @@
           "content": {
             "application/json": {
               "schema": {
-                "$defs": {
-                  "ElectricalHazardAnswers": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "exposed_wire": {
-                        "enum": [
-                          "yes",
-                          "no",
-                          "unknown"
-                        ],
-                        "title": "Exposed Wire",
-                        "type": "string"
-                      },
-                      "smoke_or_sparks": {
-                        "enum": [
-                          "yes",
-                          "no",
-                          "unknown"
-                        ],
-                        "title": "Smoke Or Sparks",
-                        "type": "string"
-                      },
-                      "equipment": {
-                        "anyOf": [
-                          {
-                            "maxLength": 200,
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "title": {
+                            "maxLength": 120,
+                            "minLength": 5,
+                            "title": "Title",
                             "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "description": {
+                            "maxLength": 2000,
+                            "minLength": 20,
+                            "title": "Description",
+                            "type": "string"
+                          },
+                          "location_detail": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Location Detail"
+                          },
+                          "observed_at": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Observed At"
+                          },
+                          "building": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "title": "Building",
+                            "type": "string"
+                          },
+                          "category": {
+                            "const": "water_leak",
+                            "title": "Category",
+                            "type": "string"
+                          },
+                          "answers": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "leak_amount": {
+                                "enum": [
+                                  "small",
+                                  "large",
+                                  "unknown"
+                                ],
+                                "title": "Leak Amount",
+                                "type": "string"
+                              },
+                              "near_electricity": {
+                                "enum": [
+                                  "yes",
+                                  "no",
+                                  "unknown"
+                                ],
+                                "title": "Near Electricity",
+                                "type": "string"
+                              },
+                              "slip_risk": {
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "title": "Slip Risk"
+                              }
+                            },
+                            "required": [
+                              "leak_amount",
+                              "near_electricity"
+                            ],
+                            "title": "WaterLeakAnswers",
+                            "type": "object"
                           }
+                        },
+                        "required": [
+                          "title",
+                          "description",
+                          "building",
+                          "category",
+                          "answers"
                         ],
-                        "title": "Equipment"
+                        "title": "WaterLeakIncidentCreate",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "title": {
+                            "maxLength": 120,
+                            "minLength": 5,
+                            "title": "Title",
+                            "type": "string"
+                          },
+                          "description": {
+                            "maxLength": 2000,
+                            "minLength": 20,
+                            "title": "Description",
+                            "type": "string"
+                          },
+                          "location_detail": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Location Detail"
+                          },
+                          "observed_at": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Observed At"
+                          },
+                          "building": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "title": "Building",
+                            "type": "string"
+                          },
+                          "category": {
+                            "const": "electrical_hazard",
+                            "title": "Category",
+                            "type": "string"
+                          },
+                          "answers": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "exposed_wire": {
+                                "enum": [
+                                  "yes",
+                                  "no",
+                                  "unknown"
+                                ],
+                                "title": "Exposed Wire",
+                                "type": "string"
+                              },
+                              "smoke_or_sparks": {
+                                "enum": [
+                                  "yes",
+                                  "no",
+                                  "unknown"
+                                ],
+                                "title": "Smoke Or Sparks",
+                                "type": "string"
+                              },
+                              "equipment": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 200,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "title": "Equipment"
+                              }
+                            },
+                            "required": [
+                              "exposed_wire",
+                              "smoke_or_sparks"
+                            ],
+                            "title": "ElectricalHazardAnswers",
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "description",
+                          "building",
+                          "category",
+                          "answers"
+                        ],
+                        "title": "ElectricalHazardIncidentCreate",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "title": {
+                            "maxLength": 120,
+                            "minLength": 5,
+                            "title": "Title",
+                            "type": "string"
+                          },
+                          "description": {
+                            "maxLength": 2000,
+                            "minLength": 20,
+                            "title": "Description",
+                            "type": "string"
+                          },
+                          "location_detail": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Location Detail"
+                          },
+                          "observed_at": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Observed At"
+                          },
+                          "building": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "title": "Building",
+                            "type": "string"
+                          },
+                          "category": {
+                            "const": "phishing",
+                            "title": "Category",
+                            "type": "string"
+                          },
+                          "answers": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "interaction": {
+                                "enum": [
+                                  "none",
+                                  "clicked_link",
+                                  "entered_information",
+                                  "unknown"
+                                ],
+                                "title": "Interaction",
+                                "type": "string"
+                              },
+                              "channel": {
+                                "enum": [
+                                  "email",
+                                  "message",
+                                  "other"
+                                ],
+                                "title": "Channel",
+                                "type": "string"
+                              },
+                              "sender_text": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 254,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "title": "Sender Text"
+                              }
+                            },
+                            "required": [
+                              "interaction",
+                              "channel"
+                            ],
+                            "title": "PhishingAnswers",
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "description",
+                          "building",
+                          "category",
+                          "answers"
+                        ],
+                        "title": "PhishingIncidentCreate",
+                        "type": "object"
                       }
-                    },
-                    "required": [
-                      "exposed_wire",
-                      "smoke_or_sparks"
-                    ],
-                    "title": "ElectricalHazardAnswers",
-                    "type": "object"
+                    ]
                   },
-                  "ElectricalHazardIncidentCreate": {
+                  {
                     "additionalProperties": false,
                     "properties": {
                       "title": {
@@ -1601,12 +1867,6 @@
                         "maxLength": 2000,
                         "minLength": 20,
                         "title": "Description",
-                        "type": "string"
-                      },
-                      "building": {
-                        "maxLength": 120,
-                        "minLength": 1,
-                        "title": "Building",
                         "type": "string"
                       },
                       "location_detail": {
@@ -1632,251 +1892,71 @@
                         ],
                         "title": "Observed At"
                       },
-                      "category": {
-                        "const": "electrical_hazard",
-                        "title": "Category",
-                        "type": "string"
-                      },
-                      "answers": {
-                        "$ref": "#/$defs/ElectricalHazardAnswers"
-                      }
-                    },
-                    "required": [
-                      "title",
-                      "description",
-                      "building",
-                      "category",
-                      "answers"
-                    ],
-                    "title": "ElectricalHazardIncidentCreate",
-                    "type": "object"
-                  },
-                  "PhishingAnswers": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "interaction": {
-                        "enum": [
-                          "none",
-                          "clicked_link",
-                          "entered_information",
-                          "unknown"
-                        ],
-                        "title": "Interaction",
-                        "type": "string"
-                      },
-                      "channel": {
-                        "enum": [
-                          "email",
-                          "message",
-                          "other"
-                        ],
-                        "title": "Channel",
-                        "type": "string"
-                      },
-                      "sender_text": {
-                        "anyOf": [
-                          {
-                            "maxLength": 254,
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "title": "Sender Text"
-                      }
-                    },
-                    "required": [
-                      "interaction",
-                      "channel"
-                    ],
-                    "title": "PhishingAnswers",
-                    "type": "object"
-                  },
-                  "PhishingIncidentCreate": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "title": {
-                        "maxLength": 120,
-                        "minLength": 5,
-                        "title": "Title",
-                        "type": "string"
-                      },
-                      "description": {
-                        "maxLength": 2000,
-                        "minLength": 20,
-                        "title": "Description",
-                        "type": "string"
-                      },
-                      "building": {
-                        "maxLength": 120,
+                      "category_id": {
+                        "maxLength": 32,
                         "minLength": 1,
-                        "title": "Building",
+                        "pattern": "^[a-z0-9_]+$",
+                        "title": "Category Id",
                         "type": "string"
                       },
-                      "location_detail": {
+                      "location_status": {
+                        "enum": [
+                          "known",
+                          "unknown",
+                          "not_applicable"
+                        ],
+                        "title": "Location Status",
+                        "type": "string"
+                      },
+                      "location_id": {
                         "anyOf": [
                           {
-                            "maxLength": 200,
+                            "maxLength": 32,
+                            "minLength": 1,
+                            "pattern": "^[a-z0-9_]+$",
                             "type": "string"
                           },
                           {
                             "type": "null"
                           }
                         ],
-                        "title": "Location Detail"
-                      },
-                      "observed_at": {
-                        "anyOf": [
-                          {
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "title": "Observed At"
-                      },
-                      "category": {
-                        "const": "phishing",
-                        "title": "Category",
-                        "type": "string"
+                        "title": "Location Id"
                       },
                       "answers": {
-                        "$ref": "#/$defs/PhishingAnswers"
+                        "maxProperties": 20,
+                        "patternProperties": {
+                          "^[a-z0-9_]+$": {
+                            "anyOf": [
+                              {
+                                "maxLength": 500,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "propertyNames": {
+                          "maxLength": 32,
+                          "minLength": 1
+                        },
+                        "title": "Answers",
+                        "type": "object"
                       }
                     },
                     "required": [
                       "title",
                       "description",
-                      "building",
-                      "category",
-                      "answers"
+                      "category_id",
+                      "location_status"
                     ],
-                    "title": "PhishingIncidentCreate",
+                    "title": "GeneralReportCreate",
                     "type": "object"
-                  },
-                  "WaterLeakAnswers": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "leak_amount": {
-                        "enum": [
-                          "small",
-                          "large",
-                          "unknown"
-                        ],
-                        "title": "Leak Amount",
-                        "type": "string"
-                      },
-                      "near_electricity": {
-                        "enum": [
-                          "yes",
-                          "no",
-                          "unknown"
-                        ],
-                        "title": "Near Electricity",
-                        "type": "string"
-                      },
-                      "slip_risk": {
-                        "anyOf": [
-                          {
-                            "type": "boolean"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "title": "Slip Risk"
-                      }
-                    },
-                    "required": [
-                      "leak_amount",
-                      "near_electricity"
-                    ],
-                    "title": "WaterLeakAnswers",
-                    "type": "object"
-                  },
-                  "WaterLeakIncidentCreate": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "title": {
-                        "maxLength": 120,
-                        "minLength": 5,
-                        "title": "Title",
-                        "type": "string"
-                      },
-                      "description": {
-                        "maxLength": 2000,
-                        "minLength": 20,
-                        "title": "Description",
-                        "type": "string"
-                      },
-                      "building": {
-                        "maxLength": 120,
-                        "minLength": 1,
-                        "title": "Building",
-                        "type": "string"
-                      },
-                      "location_detail": {
-                        "anyOf": [
-                          {
-                            "maxLength": 200,
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "title": "Location Detail"
-                      },
-                      "observed_at": {
-                        "anyOf": [
-                          {
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "title": "Observed At"
-                      },
-                      "category": {
-                        "const": "water_leak",
-                        "title": "Category",
-                        "type": "string"
-                      },
-                      "answers": {
-                        "$ref": "#/$defs/WaterLeakAnswers"
-                      }
-                    },
-                    "required": [
-                      "title",
-                      "description",
-                      "building",
-                      "category",
-                      "answers"
-                    ],
-                    "title": "WaterLeakIncidentCreate",
-                    "type": "object"
-                  }
-                },
-                "discriminator": {
-                  "mapping": {
-                    "electrical_hazard": "#/$defs/ElectricalHazardIncidentCreate",
-                    "phishing": "#/$defs/PhishingIncidentCreate",
-                    "water_leak": "#/$defs/WaterLeakIncidentCreate"
-                  },
-                  "propertyName": "category"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/WaterLeakIncidentCreate"
-                  },
-                  {
-                    "$ref": "#/$defs/ElectricalHazardIncidentCreate"
-                  },
-                  {
-                    "$ref": "#/$defs/PhishingIncidentCreate"
                   }
                 ]
               }
@@ -1977,6 +2057,25 @@
                 }
               ],
               "title": "Category"
+            }
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32,
+                  "pattern": "^[a-z0-9_]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category Id"
             }
           },
           {
@@ -3034,6 +3133,32 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/incidents/catalog": {
+      "get": {
+        "tags": [
+          "incidents"
+        ],
+        "summary": "Get Report Catalog",
+        "operationId": "get_report_catalog_api_v1_incidents_catalog_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCatalog"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     }
   },
@@ -4363,6 +4488,55 @@
             "type": "string",
             "title": "Category"
           },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Label"
+          },
+          "location_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "known",
+                  "unknown",
+                  "not_applicable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Status"
+          },
+          "location_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Id"
+          },
           "title": {
             "type": "string",
             "title": "Title"
@@ -4587,6 +4761,28 @@
           "category": {
             "type": "string",
             "title": "Category"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Label"
           },
           "title": {
             "type": "string",
@@ -5562,6 +5758,77 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "ReportCatalog": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCategoryEntry"
+            },
+            "type": "array",
+            "title": "Categories"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            },
+            "type": "array",
+            "title": "Locations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "categories",
+          "locations"
+        ],
+        "title": "ReportCatalog"
+      },
+      "ReportCategoryEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "accepts_general_reports": {
+            "type": "boolean",
+            "title": "Accepts General Reports"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "accepts_general_reports"
+        ],
+        "title": "ReportCategoryEntry"
+      },
+      "CatalogEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "CatalogEntry"
       }
     },
     "securitySchemes": {

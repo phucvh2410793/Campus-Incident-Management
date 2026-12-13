@@ -17,7 +17,7 @@ from app.auth.policy import Principal, get_principal
 from app.automation.models import OutboxEvent
 from app.automation.publisher import OutboxEventPublisher
 from app.comments.logic import require_incident_access
-from app.incidents.models import Incident
+from app.incidents.models import Incident, ReportCategory, ReportLocation
 from app.models import Department, User
 from app.workflow.contracts import AssignRequest, WorkflowViolation
 from app.workflow.models import Assignment, AuditLog, StatusHistory
@@ -42,12 +42,18 @@ def case():
             tables=[
                 Department.__table__,
                 User.__table__,
+                ReportCategory.__table__,
+                ReportLocation.__table__,
                 Incident.__table__,
                 Assignment.__table__,
                 StatusHistory.__table__,
                 AuditLog.__table__,
                 OutboxEvent.__table__,
             ],
+        )
+        connection.execute(
+            ReportCategory.__table__.insert(),
+            {"id": "water_leak", "label": "Water leak", "accepts_general_reports": False},
         )
         connection.commit()
         with Session(connection, expire_on_commit=False) as session:

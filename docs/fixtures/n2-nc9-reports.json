@@ -1,0 +1,53 @@
+{
+  "valid": [
+    {
+      "category_id": "lost_property",
+      "title": "Mất thẻ sinh viên",
+      "description": "Tôi không nhớ chính xác mình làm mất thẻ ở đâu.",
+      "location_status": "unknown",
+      "answers": {"item": "Thẻ sinh viên"}
+    },
+    {
+      "category_id": "sanitation",
+      "title": "Giấy rác ở hành lang",
+      "description": "Có giấy và cốc dùng một lần ở hành lang tầng một.",
+      "location_status": "known",
+      "location_id": "a3",
+      "location_detail": "Hành lang tầng một"
+    },
+    {
+      "category_id": "student_services",
+      "title": "Cổng sinh viên không hiện lịch học",
+      "description": "Lịch học trên cổng sinh viên chưa hiển thị từ sáng nay.",
+      "location_status": "not_applicable",
+      "answers": {"channel": "Cổng sinh viên"}
+    },
+    {
+      "category_id": "other",
+      "title": "Có tiếng ồn bất thường",
+      "description": "Tôi nghe tiếng ồn lặp lại nhưng chưa rõ nguồn phát.",
+      "location_status": "unknown"
+    }
+  ],
+  "invalid": [
+    {
+      "expected_code": "invalid_category",
+      "payload": {
+        "category_id": "missing",
+        "title": "Danh mục không có",
+        "description": "Danh mục này không xuất hiện trong danh mục báo cáo.",
+        "location_status": "unknown"
+      }
+    },
+    {
+      "expected_code": "invalid_location",
+      "payload": {
+        "category_id": "sanitation",
+        "title": "Địa điểm không tồn tại",
+        "description": "Báo cáo này dùng mã địa điểm ngoài danh mục.",
+        "location_status": "known",
+        "location_id": "missing"
+      }
+    }
+  ]
+}

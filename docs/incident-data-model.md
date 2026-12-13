@@ -1,6 +1,6 @@
 # Incident data model
 
-Model N2 hỗ trợ ba loại báo cáo MVP. SQLAlchemy model có trong `backend/app/incidents` và `backend/app/evidence`; migration `n2w2_incident_storage` tạo các bảng trên PostgreSQL. Request/response xem [API contract](api-contract.md), dữ liệu mẫu dùng chung xem [incidents.json](fixtures/incidents.json).
+Model N2 hỗ trợ ba loại báo cáo MVP và báo cáo chung theo danh mục. SQLAlchemy model có trong `backend/app/incidents` và `backend/app/evidence`. Xem [API contract](api-contract.md) và dữ liệu mẫu [MVP](fixtures/incidents.json), [N2-NC9](fixtures/n2-nc9-reports.json).
 
 Đo hiệu năng, kiểm tra khi automation tắt và cách backup/restore incident cùng evidence: [hướng dẫn vận hành N2](n2-operations.md).
 
@@ -14,7 +14,9 @@ Mỗi báo cáo là một dòng trong `incidents`. `answers` là JSONB vì câu 
 | --- | --- | --- |
 | `id` | UUID | Server tạo; request không được gửi ID. |
 | `reporter_id` | UUID | FK đến `users.id`, lấy từ session đăng nhập. |
-| `category` | string | `water_leak`, `electrical_hazard` hoặc `phishing`. |
+| `category` | string, FK | Mã trong `report_categories`. API báo cáo chung dùng tên `category_id`. |
+| `category_label` | string, nullable | Nhãn tại thời điểm tạo báo cáo. Migration điền nhãn cho báo cáo cũ. |
+| `location_status`, `location_id` | string, nullable | Trạng thái và mã địa điểm của báo cáo chung. Báo cáo cũ vẫn dùng `building` và `location_detail`. |
 | `title`, `description`, `building` | string | Giới hạn lần lượt 5–120, 20–2000 và 1–120 ký tự. |
 | `location_detail` | string hoặc null | Tối đa 200 ký tự. |
 | `observed_at` | timestamptz hoặc null | Thời điểm người báo quan sát, theo UTC; không nhận thời gian tương lai. |
@@ -24,6 +26,12 @@ Mỗi báo cáo là một dòng trong `incidents`. `answers` là JSONB vì câu 
 | `reported_at`, `updated_at`, `assigned_at`, `acknowledged_at`, `resolved_at`, `closed_at` | timestamptz | Server ghi theo UTC và trả ISO 8601. |
 
 API kiểm tra `answers` theo schema của từng loại. Request tạo incident không được tự đặt reporter, actor, status, priority, severity hoặc department.
+
+### Danh mục và địa điểm
+
+Migration `n2nc9_general_reports` tạo `report_categories` và `report_locations`, thêm khóa ngoại và mở rộng danh mục báo cáo. Các mã được giữ ổn định. Khi ngừng dùng một mục, đặt `is_active=false` để giữ liên kết với báo cáo đã lưu. `accepts_general_reports` phân biệt danh mục dùng schema chung với ba danh mục có schema riêng.
+
+Chạy `alembic upgrade head` để cập nhật database. Downgrade về schema cũ sẽ bị chặn nếu database đã có báo cáo thuộc danh mục mới, vì schema cũ chỉ nhận ba loại MVP.
 
 ### `incident_attachments`
 

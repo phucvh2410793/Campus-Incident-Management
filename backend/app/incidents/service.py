@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session
 from app.auth.policy import IncidentPolicy, Principal
 from app.automation.publisher import OutboxEventPublisher
 from app.automation.schemas import EventType
-from app.incidents.models import IdempotencyRecord, Incident
-from app.incidents.schemas import IncidentCreateRequest, ManualTriageRequest
+from app.incidents.models import IdempotencyRecord, Incident, ReportCategory, ReportLocation
+from app.incidents.schemas import GeneralReportCreate, ManualTriageRequest, ReportCreateRequest
 from app.models import Department
 from app.rules.engine import MANUAL_QUEUE, evaluate_incident, evaluate_rule_version
 from app.rules.models import RuleEvaluation, RuleVersion
@@ -118,7 +118,7 @@ def create_incident(
     db: Session,
     reporter_id: UUID,
     key: UUID,
-    payload: IncidentCreateRequest,
+    payload: ReportCreateRequest,
     request_id: UUID,
 ) -> tuple[Incident, bool]:
     body = payload.model_dump(mode="json")
@@ -153,9 +153,30 @@ def create_incident(
             db.delete(record)
             db.flush()
 
-        # Evaluate the incident exactly once.
-        answers = payload.answers.model_dump(mode="json")
-        result = evaluate_incident(payload.category, answers)
+        general = isinstance(payload, GeneralReportCreate)
+        category_id = payload.category_id if general else payload.category
+        category = db.get(ReportCategory, category_id, with_for_update={"read": True})
+        if category is None or not category.is_active:
+            raise WorkflowViolation("invalid_category", 422)
+        location_status = None
+        location_id = None
+        if general:
+            if not category.accepts_general_reports:
+                raise WorkflowViolation("invalid_category", 422)
+            location_status, location_id = payload.location_status, payload.location_id
+            if location_id is not None:
+                location = db.get(ReportLocation, location_id, with_for_update={"read": True})
+                if location is None or not location.is_active:
+                    raise WorkflowViolation("invalid_location", 422)
+                building = location.label
+            else:
+                building = "Chưa rõ" if location_status == "unknown" else "Không áp dụng"
+            answers = payload.answers
+        else:
+            building = payload.building
+            answers = payload.answers.model_dump(mode="json")
+
+        result = evaluate_incident(category_id, answers)
 
         # Find the stored rule version.
         rule_version = db.scalar(
@@ -180,10 +201,13 @@ def create_incident(
         evaluation_data = result.model_dump(mode="json")
         incident = Incident(
             reporter_id=reporter_id,
-            category=payload.category,
+            category=category_id,
+            category_label=category.label,
+            location_status=location_status,
+            location_id=location_id,
             title=payload.title,
             description=payload.description,
-            building=payload.building,
+            building=building,
             location_detail=payload.location_detail,
             observed_at=(
                 datetime.fromisoformat(payload.observed_at.replace("Z", "+00:00"))

@@ -12,6 +12,7 @@ from pydantic import (
     StrictStr,
     TypeAdapter,
     field_validator,
+    model_validator,
 )
 
 
@@ -37,12 +38,11 @@ class PhishingAnswers(IncidentAnswers):
     sender_text: StrictStr | None = Field(default=None, max_length=254)
 
 
-class IncidentFields(BaseModel):
+class ReportFields(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
 
     title: StrictStr = Field(min_length=5, max_length=120)
     description: StrictStr = Field(min_length=20, max_length=2000)
-    building: StrictStr = Field(min_length=1, max_length=120)
     location_detail: StrictStr | None = Field(default=None, max_length=200)
     observed_at: StrictStr | None = None
 
@@ -60,6 +60,10 @@ class IncidentFields(BaseModel):
         if observed_at > datetime.now(UTC):
             raise ValueError("must not be in the future")
         return value
+
+
+class IncidentFields(ReportFields):
+    building: StrictStr = Field(min_length=1, max_length=120)
 
 
 class WaterLeakIncidentCreate(IncidentFields):
@@ -82,12 +86,54 @@ IncidentCreateRequest = Annotated[
     Field(discriminator="category"),
 ]
 
+CatalogId = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")]
+LocationStatus = Literal["known", "unknown", "not_applicable"]
+AnswerKey = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")]
+AnswerText = Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class GeneralReportCreate(ReportFields):
+    category_id: CatalogId
+    location_status: LocationStatus
+    location_id: CatalogId | None = None
+    answers: dict[AnswerKey, AnswerText | StrictBool | None] = Field(
+        default_factory=dict, max_length=20
+    )
+
+    @model_validator(mode="after")
+    def validate_location(self):
+        if self.location_status == "known":
+            if self.location_id is None:
+                raise ValueError("location_id is required when location_status is known")
+        elif self.location_id is not None or self.location_detail is not None:
+            raise ValueError("location_id and location_detail require a known location")
+        return self
+
+
+ReportCreateRequest = IncidentCreateRequest | GeneralReportCreate
 _INCIDENT_CREATE_ADAPTER = TypeAdapter(IncidentCreateRequest)
 
 
-def validate_incident_create(payload: object) -> IncidentCreateRequest:
+def validate_incident_create(payload: object) -> ReportCreateRequest:
     """Validate a create request without touching auth, database, or API routes."""
+    if isinstance(payload, dict) and "category_id" in payload:
+        return GeneralReportCreate.model_validate(payload)
     return _INCIDENT_CREATE_ADAPTER.validate_python(payload)
+
+
+class CatalogEntry(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: CatalogId
+    label: str
+
+
+class ReportCategoryEntry(CatalogEntry):
+    accepts_general_reports: bool
+
+
+class ReportCatalog(BaseModel):
+    categories: list[ReportCategoryEntry]
+    locations: list[CatalogEntry]
 
 
 class IncidentResponse(BaseModel):
@@ -96,6 +142,10 @@ class IncidentResponse(BaseModel):
     id: UUID
     version: int
     category: str
+    category_id: str | None = None
+    category_label: str | None = None
+    location_status: LocationStatus | None = None
+    location_id: str | None = None
     title: str
     description: str
     building: str
@@ -125,6 +175,8 @@ class IncidentSummary(BaseModel):
     id: UUID
     version: int
     category: str
+    category_id: str | None = None
+    category_label: str | None = None
     title: str
     status: str
     priority: str | None

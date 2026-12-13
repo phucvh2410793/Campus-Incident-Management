@@ -13,7 +13,7 @@ from app.auth.policy import Principal
 from app.comments.contracts import CommentRequest
 from app.comments.models import Comment
 from app.comments.service import CommentService
-from app.incidents.models import Incident
+from app.incidents.models import Incident, ReportCategory, ReportLocation
 from app.models import Department, User
 from app.workflow.contracts import WorkflowViolation
 from app.workflow.models import AuditLog
@@ -36,10 +36,16 @@ def stored():
             tables=[
                 Department.__table__,
                 User.__table__,
+                ReportCategory.__table__,
+                ReportLocation.__table__,
                 Incident.__table__,
                 Comment.__table__,
                 AuditLog.__table__,
             ],
+        )
+        connection.execute(
+            ReportCategory.__table__.insert(),
+            {"id": "water_leak", "label": "Water leak", "accepts_general_reports": False},
         )
         connection.commit()
         with Session(connection, expire_on_commit=False) as session:

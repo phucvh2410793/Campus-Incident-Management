@@ -9,12 +9,32 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base
 
 
+class ReportCategory(Base):
+    __tablename__ = "report_categories"
+
+    id: Mapped[str] = mapped_column(sa.String(32), primary_key=True)
+    label: Mapped[str] = mapped_column(sa.String(120))
+    is_active: Mapped[bool] = mapped_column(server_default=sa.true())
+    accepts_general_reports: Mapped[bool] = mapped_column(server_default=sa.true())
+
+
+class ReportLocation(Base):
+    __tablename__ = "report_locations"
+
+    id: Mapped[str] = mapped_column(sa.String(32), primary_key=True)
+    label: Mapped[str] = mapped_column(sa.String(120))
+    is_active: Mapped[bool] = mapped_column(server_default=sa.true())
+
+
 class Incident(Base):
     __tablename__ = "incidents"
     __table_args__ = (
         sa.CheckConstraint(
-            "category IN ('water_leak', 'electrical_hazard', 'phishing')",
-            name="ck_incidents_category",
+            "CASE WHEN location_status IS NULL THEN location_id IS NULL "
+            "WHEN location_status = 'known' THEN location_id IS NOT NULL "
+            "WHEN location_status IN ('unknown', 'not_applicable') THEN location_id IS NULL "
+            "ELSE FALSE END",
+            name="ck_incidents_location",
         ),
         sa.CheckConstraint(
             "status IN ('reported', 'assigned', 'in_progress', 'resolved', 'closed')",
@@ -51,7 +71,14 @@ class Incident(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
     reporter_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id"), nullable=False)
-    category: Mapped[str] = mapped_column(sa.String(32), nullable=False)
+    category: Mapped[str] = mapped_column(
+        sa.ForeignKey("report_categories.id", name="fk_incidents_report_category"), nullable=False
+    )
+    category_label: Mapped[str | None] = mapped_column(sa.String(120))
+    location_status: Mapped[str | None] = mapped_column(sa.String(20))
+    location_id: Mapped[str | None] = mapped_column(
+        sa.ForeignKey("report_locations.id", name="fk_incidents_report_location")
+    )
     title: Mapped[str] = mapped_column(sa.String(120), nullable=False)
     description: Mapped[str] = mapped_column(sa.String(2000), nullable=False)
     building: Mapped[str] = mapped_column(sa.String(120), nullable=False)
@@ -83,6 +110,10 @@ class Incident(Base):
     closed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     acknowledgment_deadline_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     escalation_level: Mapped[int] = mapped_column(sa.Integer, nullable=False, server_default="0")
+
+    @property
+    def category_id(self) -> str:
+        return self.category
 
 
 class IdempotencyRecord(Base):

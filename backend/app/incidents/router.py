@@ -16,14 +16,18 @@ from starlette.concurrency import run_in_threadpool
 
 from app.auth.dependencies import get_db
 from app.auth.policy import IncidentPolicy, Principal, get_principal, require_permission
-from app.incidents.models import Incident
+from app.incidents.models import Incident, ReportCategory, ReportLocation
 from app.incidents.schemas import (
-    IncidentCreateRequest,
+    CatalogEntry,
+    CatalogId,
     IncidentPage,
     IncidentResponse,
     IncidentSummary,
     ManualTriageRequest,
     ReevaluateIncidentRequest,
+    ReportCatalog,
+    ReportCategoryEntry,
+    ReportCreateRequest,
     RuleEvaluationResponse,
     validate_incident_create,
 )
@@ -70,7 +74,19 @@ class IncidentRoute(APIRoute):
 
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incidents"], route_class=IncidentRoute)
-_create_schema = TypeAdapter(IncidentCreateRequest).json_schema()
+_create_schema = TypeAdapter(ReportCreateRequest).json_schema()
+_create_definitions = _create_schema.pop("$defs")
+
+
+def _inline_create_schema(node):
+    # This schema is embedded in the operation, where root-level $defs would not resolve.
+    if isinstance(node, dict):
+        if "$ref" in node:
+            return _inline_create_schema(_create_definitions[node["$ref"].split("/")[-1]])
+        return {k: _inline_create_schema(v) for k, v in node.items() if k != "discriminator"}
+    if isinstance(node, list):
+        return [_inline_create_schema(item) for item in node]
+    return node
 
 
 def _request_id(request: Request) -> UUID:
@@ -107,7 +123,7 @@ def error_response(status_code: int, code: str, message: str, request_id: UUID, 
     openapi_extra={
         "requestBody": {
             "required": True,
-            "content": {"application/json": {"schema": _create_schema}},
+            "content": {"application/json": {"schema": _inline_create_schema(_create_schema)}},
         },
         "parameters": [
             {
@@ -171,11 +187,16 @@ def get_incidents(
     cursor: str | None = None,
     status: Literal["reported", "assigned", "in_progress", "resolved", "closed"] | None = None,
     category: Literal["water_leak", "electrical_hazard", "phishing"] | None = None,
+    category_id: CatalogId | None = None,
     priority: Literal["p1", "p2", "p3"] | None = None,
     department_id: UUID | None = None,
     triage_required: bool | None = None,
     overdue: bool | None = None,
 ):
+    if category is not None and category_id is not None and category != category_id:
+        return error_response(
+            422, "validation_error", "category and category_id must match", _request_id(request)
+        )
     now = datetime.now(UTC)
     try:
         incidents, next_cursor = list_incidents(
@@ -184,7 +205,7 @@ def get_incidents(
             limit=limit,
             cursor=cursor,
             status=status,
-            category=category,
+            category=category_id or category,
             priority=priority,
             department_id=department_id,
             triage_required=triage_required,
@@ -207,6 +228,20 @@ def get_incidents(
         for incident in incidents
     ]
     return IncidentPage(items=items, next_cursor=next_cursor)
+
+
+@router.get("/catalog", response_model=ReportCatalog)
+def get_report_catalog(principal: CurrentPrincipal, db: DbSession):
+    categories = db.scalars(
+        select(ReportCategory).where(ReportCategory.is_active).order_by(ReportCategory.id)
+    )
+    locations = db.scalars(
+        select(ReportLocation).where(ReportLocation.is_active).order_by(ReportLocation.id)
+    )
+    return ReportCatalog(
+        categories=[ReportCategoryEntry.model_validate(category) for category in categories],
+        locations=[CatalogEntry.model_validate(location) for location in locations],
+    )
 
 
 @router.get("/{incident_id}", response_model=IncidentResponse)
