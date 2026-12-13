@@ -28,6 +28,7 @@ import type {
 } from '../types/incident.ts'
 import { demoClient } from '../api/demo-client.ts'
 import { departmentName, handlerName, realDepartmentId, staffApiAdapter, type AdapterMode } from '../api/staff-api-adapter.ts'
+import type { CatalogCategory, CatalogDepartment } from '../api/admin-catalog-adapter.ts'
 import { DEPARTMENTS } from '../mocks/mock-users.ts'
 import { mockN7StaffRoleApi } from '../mocks/n7-role-mock-api.ts'
 import { errorText } from '../App.tsx'
@@ -60,6 +61,11 @@ export function StaffWorkspace({
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<Status | 'all'>('all')
+  const [categoryFilter, setCategoryFilter] = useState<string>('all')
+  const [priorityFilter, setPriorityFilter] = useState<'all' | 'p1' | 'p2' | 'p3'>('all')
+  const [scopeFilter, setScopeFilter] = useState<string>('all')
+  const [catalogCategories, setCatalogCategories] = useState<CatalogCategory[]>([])
+  const [catalogDepartments, setCatalogDepartments] = useState<CatalogDepartment[]>([])
   const [adapterMode, setAdapterMode] = useState<AdapterMode>(() => staffApiAdapter.getMode())
 
   const refresh = () => {
@@ -69,7 +75,7 @@ export function StaffWorkspace({
 
   const toggleAdapterMode = () => {
     const nextMode: AdapterMode = adapterMode === 'real' ? 'mock' : 'real'
-    staffApiAdapter.setMode(nextMode)
+    demoClient.setAdapterMode(nextMode)
     setSelected(null)
     setAdapterMode(nextMode)
     setLoading(true)
@@ -81,14 +87,50 @@ export function StaffWorkspace({
     setSelected(null)
     setSearch('')
     setStatus('all')
+    setCategoryFilter('all')
+    setPriorityFilter('all')
+    setScopeFilter('all')
     setLoading(true)
     setRevision((value) => value + 1)
   }
 
   useEffect(() => {
     let active = true
+    Promise.all([demoClient.getActiveCategories(), demoClient.getActiveDepartments()])
+      .then(([cats, depts]) => {
+        if (!active) return
+        setCatalogCategories(cats)
+        setCatalogDepartments(depts)
+      })
+      .catch(() => {
+        // Giữ bộ lọc cơ bản nếu catalog chưa sẵn sàng
+      })
+    return () => {
+      active = false
+    }
+  }, [revision, adapterMode])
+
+  useEffect(() => {
+    let active = true
+    const apiFilters: {
+      status?: Status
+      priority?: 'p1' | 'p2' | 'p3'
+      category?: string
+      department_id?: string
+      triage_required?: boolean
+    } = {}
+    if (page === 'queue') {
+      if (status !== 'all') apiFilters.status = status
+      if (categoryFilter !== 'all') apiFilters.category = categoryFilter
+      if (priorityFilter !== 'all') apiFilters.priority = priorityFilter
+      if (scopeFilter === 'triage') {
+        apiFilters.triage_required = true
+      } else if (scopeFilter !== 'all' && user.role === 'administrator') {
+        apiFilters.department_id = scopeFilter
+      }
+    }
     demoClient
-      .staffIncidents()
+      .staffIncidents(apiFilters)
       .then((data) => {
         if (active) {
           setItems(data)
@@ -104,7 +146,7 @@ export function StaffWorkspace({
     return () => {
       active = false
     }
-  }, [revision, user.id, adapterMode])
+  }, [revision, user.id, user.role, adapterMode, page, status, categoryFilter, priorityFilter, scopeFilter])
 
   const active = items.filter((item) => !['resolved', 'closed'].includes(item.status))
   const urgent = active.filter(
@@ -263,7 +305,7 @@ export function StaffWorkspace({
               <p>{visible.length} kết quả trong phạm vi của bạn</p>
             </div>
           </div>
-          <div className="m-toolbar">
+          <div className="m-toolbar" style={{ flexWrap: 'wrap' }}>
             <label className="m-search">
               <Search size={18} />
               <input
@@ -273,9 +315,27 @@ export function StaffWorkspace({
               />
             </label>
             <select
+              aria-label="Lọc theo danh mục"
+              value={categoryFilter}
+              onChange={(event) => {
+                setLoading(true)
+                setCategoryFilter(event.target.value)
+              }}
+            >
+              <option value="all">Tất cả danh mục</option>
+              {catalogCategories.map((cat) => (
+                <option key={cat.code} value={cat.code}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+            <select
               aria-label="Lọc theo trạng thái"
               value={status}
-              onChange={(event) => setStatus(event.target.value as Status | 'all')}
+              onChange={(event) => {
+                setLoading(true)
+                setStatus(event.target.value as Status | 'all')
+              }}
             >
               <option value="all">Tất cả trạng thái</option>
               {Object.entries(statusInfo).map(([key, label]) => (
@@ -283,6 +343,38 @@ export function StaffWorkspace({
                   {label}
                 </option>
               ))}
+            </select>
+            <select
+              aria-label="Lọc theo mức ưu tiên"
+              value={priorityFilter}
+              onChange={(event) => {
+                setLoading(true)
+                setPriorityFilter(event.target.value as 'all' | 'p1' | 'p2' | 'p3')
+              }}
+            >
+              <option value="all">Tất cả ưu tiên</option>
+              <option value="p1">P1 - Khẩn cấp</option>
+              <option value="p2">P2 - Cao</option>
+              <option value="p3">P3 - Tiêu chuẩn</option>
+            </select>
+            <select
+              aria-label="Lọc theo hàng đợi và phạm vi bộ phận"
+              value={scopeFilter}
+              onChange={(event) => {
+                setLoading(true)
+                setScopeFilter(event.target.value)
+              }}
+            >
+              <option value="all">
+                {user.role === 'administrator' ? 'Tất cả bộ phận' : 'Phạm vi bộ phận của tôi'}
+              </option>
+              <option value="triage">Hàng đợi chung (Chờ phân loại)</option>
+              {user.role === 'administrator' &&
+                catalogDepartments.map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name}
+                  </option>
+                ))}
             </select>
           </div>
           {visible.length ? (

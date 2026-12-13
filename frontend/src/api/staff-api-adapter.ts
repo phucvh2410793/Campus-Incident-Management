@@ -26,6 +26,7 @@ import {
   type PermissionStatus,
 } from '../mocks/n7-role-mock-api.ts'
 import { DEPARTMENTS, MOCK_USERS } from '../mocks/mock-users.ts'
+import { adminCatalogAdapter } from './admin-catalog-adapter.ts'
 import {
   mockAutomationOutboxApi,
   type OutboxEventMock,
@@ -44,7 +45,7 @@ export const realDepartmentId = (id: string) => demoDepartmentIds[id] || id
 export const departmentName = (id: string | null) => {
   if (!id) return 'Chưa gán'
   const alias = Object.keys(demoDepartmentIds).find(key => demoDepartmentIds[key] === id) || id
-  return DEPARTMENTS[alias]?.name || id
+  return DEPARTMENTS[alias]?.name || adminCatalogAdapter.getMockDepartmentById(id)?.name || id
 }
 const realHandlerId = (id: string | null) => id === 'user-handler-csvc'
   ? '10000000-0000-4000-8000-000000000002' : id
@@ -298,13 +299,27 @@ class StaffApiAdapter {
    */
   async getAllStaffIncidents(
     actor: UserSummary,
-    filters: { status?: Status; priority?: Priority; department_id?: string; search?: string } = {}
+    filters: {
+      status?: Status
+      priority?: Priority
+      category?: string
+      department_id?: string
+      triage_required?: boolean
+      search?: string
+    } = {}
   ): Promise<IncidentResponse[]> {
     if (this.mode === 'real') {
       const res = await this.getStaffQueue(actor, { ...filters, limit: 100 })
       return res.items
     }
-    return mockN7StaffRoleApi.getStaffQueue(actor, filters)
+    const items = await mockN7StaffRoleApi.getStaffQueue(actor, filters)
+    return items.filter((item) => {
+      if (filters.category && item.category !== filters.category) return false
+      if (filters.triage_required !== undefined && item.triage_required !== filters.triage_required) {
+        return false
+      }
+      return true
+    })
   }
 
   /**
