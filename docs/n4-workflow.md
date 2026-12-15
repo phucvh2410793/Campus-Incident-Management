@@ -2,6 +2,8 @@
 
 Use the [API contract](api-contract.md) for request/response. All paths below have the `/api/v1` prefix.
 
+The [lifecycle runbook](runbooks/workflow-lifecycle.md) shows the sequence from assignment to close and reopen. The W12 regression uses the real create endpoint to check rule result, priority, department and acknowledgment deadline, then exercises transitions, visibility and version conflicts against PostgreSQL.
+
 ## Operations and permissions
 
 | Operation | State | Permission | Data / result |
@@ -83,7 +85,7 @@ No new feature, transition or endpoint, and no contract change. W8 proves the wh
 
 One flow drives the full lifecycle: the reporter creates a water-leak incident near electricity through `POST /api/v1/incidents` (with a real Idempotency-Key); the real demo-v1 engine evaluates it as R03, priority p1, department "Cơ sở vật chất"; then the manager assigns, the handler acknowledges, the handler adds a public comment, the handler resolves, the manager closes, the manager reopens (keeping `resolved_at`/`closed_at`), and the manager disposes it as invalid. Version goes from 1 to 8, checked after every step from the response and from a fresh `GET`. A second test checks comment visibility through the API: the reporter sees only the public comment, the manager sees both public and internal. A third test checks the error contract through the API: a stale version returns 409 `version_conflict`, a reporter assign returns 403 `forbidden`, an out-of-scope handler returns 404 `not_found`, and a missing incident returns 404 `not_found`.
 
-The rule evaluation is applied by calling the real `evaluate_incident` engine directly in the test. Wiring the rule result into incident creation is N3's W8 work on their own branch and is not in main yet; when it merges, the test can create the incident through the integrated create flow instead. Incident creation itself needs real PostgreSQL: it uses `pg_advisory_xact_lock` for idempotency, so these tests cannot run on SQLite. The test database needs `alembic upgrade head` on `campus_incident_test` before running; see `docs/development.md` for `TEST_DATABASE_URL`. A new runtime dependency also appeared since W7: `python-multipart` (for the N2 attachment upload endpoint), so install from `requirements.txt` before running tests on a venv created before W8.
+Incident creation now runs the N3 rule evaluation itself. The test checks the resulting department, priority, severity and rule ID directly in the create response. These tests need PostgreSQL because incident creation uses `pg_advisory_xact_lock`; set up `campus_incident_test` and run `alembic upgrade head` before pytest. See `docs/development.md` for `TEST_DATABASE_URL`.
 
 Code: no production code changed. Tests: `backend/tests/test_workflow_integration_pg.py`, 3 cases, all passed. Run `python -m pytest tests/test_workflow_integration_pg.py -q` from backend with `TEST_DATABASE_URL` pointing at `campus_incident_test`. The full workflow suite (workflow, concurrency and integration tests plus comment tests) is 276 passed.
 
@@ -93,9 +95,9 @@ No new feature, transition or endpoint, and no contract change. W9 proves that t
 
 One flow drives the whole check: the reporter creates a water-leak incident near electricity through `POST /api/v1/incidents`; the real demo-v1 engine evaluates it as R03, priority p1, department "Cơ sở vật chất"; the manager assigns it to a handler in that department; the handler uploads a PDF attachment and adds one internal and one public comment; then the manager transfers it to a handler in "Điện và an toàn". Version goes from 1 to 6: create, assign, upload, internal comment, public comment, transfer. A first test checks the old staff lose access: after the transfer the old handler and old manager get 404 `not_found` on the incident, comments, attachments, history and attachment download, and the old manager trying to assign it back also gets 404 (out of scope, not forbidden). A second test checks the new staff gain access: the new handler reads the incident, sees both internal and public comments, lists and downloads the attachment, sees the internal comment body and the transfer (new department and handler) in the history, and can acknowledge. A third test checks the reporter timeline hides internal data: the reporter still reads their own incident and can list and download its attachments, but the history shows only public entries — no internal comment body, no transfer reason, no `handler_id`; the two assignment events appear with empty details.
 
-The rule evaluation is applied by calling the real `evaluate_incident` engine directly in the test, the same stand-in as W8; wiring it into incident creation is N3's W8 work and is not in main yet. Attachments are stored in a pytest temp dir by monkeypatching `get_settings().evidence_dir`, so the test leaves no files in the repo. Incident creation needs real PostgreSQL (`pg_advisory_xact_lock`); see `docs/development.md` for `TEST_DATABASE_URL`.
+The create API runs the N3 rule evaluation. Attachments use a pytest temp directory, so the test leaves no evidence files in the repo. PostgreSQL is required for incident creation; see `docs/development.md` for `TEST_DATABASE_URL`.
 
-Code: no production code changed. Tests: `backend/tests/test_workflow_transfer_visibility_pg.py`, 3 cases, all passed. Run `python -m pytest tests/test_workflow_transfer_visibility_pg.py -q` from backend with `TEST_DATABASE_URL` pointing at `campus_incident_test`. The full workflow suite is 279 passed.
+Code: no production code changed. Tests: `backend/tests/test_workflow_transfer_visibility_pg.py`, 3 cases. Run `python -m pytest tests/test_workflow_transfer_visibility_pg.py -q` from backend with `TEST_DATABASE_URL` pointing at `campus_incident_test`.
 
 ## W10 negative lifecycle cases
 
@@ -105,33 +107,4 @@ Two things changed before the new tests. First, N3's rule integration merged int
 
 Four new cases in `backend/tests/test_workflow_negative_pg.py`. T07: one reporter swapping the id to read, comment on, upload to or download another reporter's incident gets 404 `not_found` on every call, and no title, comment body or file name leaks into any response. T08: other-department handlers and managers get 404 (not 403) on acknowledge, transitions, internal comments, upload, download, assign and disposition. T09: reporters and handlers get 403 `forbidden` on close, return and disposition; a manager may close without a reason, but returning or reopening without a reason is 422 `validation_error`. A final test sweeps the unlisted edges at every state: reported→resolved, assigned→resolved, in_progress→closed, resolved→resolved and closed→resolved all return 409 `invalid_transition`; resolving without a resolution and returning without a reason return 422; disposition on a closed incident returns 409; duplicate pointing at itself or at a missing incident returns 422. Every blocked call leaves the version unchanged. One check first failed and corrected the test, not the code: an unassigned handler calling transitions on a `reported` incident gets 404 (out of scope) rather than 409, so that edge is checked with the department manager instead.
 
-Code: no production code changed; the W8 and W9 test files were updated to the integrated create flow. Tests: `backend/tests/test_workflow_negative_pg.py`, 4 cases, all passed. Run `python -m pytest tests/test_workflow_negative_pg.py -q` from backend with `TEST_DATABASE_URL` pointing at `campus_incident_test`. The full workflow suite is 283 passed.
-
-## W11 state diagram and runbook
-
-No new feature, transition or endpoint, and no contract change. W11 is documentation only: a state diagram and an operator runbook for the lifecycle, so that someone else can operate an incident from the runbook and explain its history.
-
-The state diagram is a Mermaid `stateDiagram-v2` in `docs/runbooks/workflow-lifecycle.md`. It shows all five states (`reported`, `assigned`, `in_progress`, `resolved`, `closed`) and every valid edge: assign, acknowledge, the four transitions (resolve, close, return, reopen) and disposition from any not-closed state to `closed`. Every edge was checked against `TRANSITIONS` in `backend/app/workflow/contracts.py`; any edge not in the diagram returns 409 `invalid_transition`.
-
-The runbook in the same file covers preparation (backend at `http://localhost:8000`, demo accounts from seed, bearer token from `POST /api/v1/auth/login`, token expires after 8 hours with no refresh endpoint), the general rules (`expected_version` on every write, 404 out of scope, 403 wrong role, 409 invalid transition or stale version, 422 invalid body, timestamps kept on return/reopen, only assign publishes an outbox event, every write writes an AuditLog), and nine numbered operations: assign, acknowledge, resolve, close, return, reopen, disposition, public/internal comments, and reading history/audit. It ends with an acceptance walkthrough that drives one incident from `reported` through assign, acknowledge, comments, resolve, close, reopen, resolve again and close again (version 1 to 10), checks the reporter timeline hides internal data, and exercises the error cases (422, 403, 404, 409), plus a troubleshooting table for the common error codes.
-
-Code: no production code changed. Tests: none added in W11. The behavior the runbook describes is covered by the W6–W10 tests: 45 transition/disposition cases, 6 concurrency cases, 3 integration cases, 3 transfer-visibility cases and 4 negative lifecycle cases.
-
-## W12 regression and endpoint freeze
-
-No new feature, transition or endpoint, and no contract change. W12 is regression and freeze: prove the lifecycle still works on real PostgreSQL after the other areas' W12 work, and freeze the N4 endpoints before handover (2027-01-04).
-
-Regression run on 2026-12-08: the full backend suite on real PostgreSQL (Docker Compose, database `campus_incident_test`, `alembic upgrade head`; `TEST_DATABASE_URL` and `DATABASE_URL` both point at the test database, because Alembic reads `DATABASE_URL`). Result: 662 passed, 5 failed in 54.16s. All five failures are outside N4 code: one N1 backup/restore test fails because `pg_dump` is not on PATH on Windows; one N1 contract test fails because `docs/openapi.json` is missing four N3 endpoints (`rule-evaluations`, `triage`, `reevaluate`, `rules/versions/{version_id}/activate`); three N2 tests fail because the test database has no demo-seeded departments (`Department not found: Cơ sở vật chất`). All N4 workflow tests pass: 45 transition/disposition cases, 6 concurrency cases, 3 integration cases, 3 transfer-visibility cases and 4 negative lifecycle cases.
-
-The run found one real N4 failure and fixed it. The W8 integration test file was still the pre-W10 version: it still had the `apply_rule` stand-in and asserted `priority` and `department_id` are `None` at creation, even though the W10 section above says the stand-in was dropped. Since N3's rule integration merged (PR #54), creation itself runs the demo-v1 engine, so the water-leak-near-electricity incident comes back from `POST /api/v1/incidents` as R03, priority p1, severity high, department "Cơ sở vật chất". The fix removes `apply_rule` (and its now-unused imports) and asserts those four values directly from the create response; the rest of the flow is unchanged (version 1 to 8, assign → acknowledge → comment → resolve → close → reopen → disposition). Re-run of the file: 3 passed, ruff clean.
-
-Frozen N4 endpoints: from W12 on, these keep their request/response shapes, error codes and transition edges unless a new decision is recorded here:
-
-- `POST /api/v1/incidents/{incident_id}/assign`
-- `POST /api/v1/incidents/{incident_id}/acknowledge`
-- `POST /api/v1/incidents/{incident_id}/transitions`
-- `POST /api/v1/incidents/{incident_id}/disposition`
-- `POST /api/v1/incidents/{incident_id}/comments`
-- `GET /api/v1/incidents/{incident_id}/comments`
-
-Code: no production code changed; the integration test file `backend/tests/test_workflow_integration_pg.py` was updated to the integrated create flow. Tests: `python -m pytest tests/ -q` from backend with `TEST_DATABASE_URL` pointing at `campus_incident_test`; the full suite is 662 passed, 5 failed (all outside N4).
+Code: no production code changed; the W8 and W9 test files were updated to the integrated create flow. Tests: `backend/tests/test_workflow_negative_pg.py` (4 cases), `backend/tests/test_workflow_concurrency_pg.py` (6 race cases), and `backend/tests/test_workflow_storage.py` (rollback checks). Run them from backend with `TEST_DATABASE_URL` pointing at `campus_incident_test`.

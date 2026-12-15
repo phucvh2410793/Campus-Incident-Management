@@ -1,12 +1,12 @@
 """N4 W8: full lifecycle through the real API on real PostgreSQL.
 
-Reporter creates a real incident (N2), a real demo-v1 rule evaluation (N3)
-decides its department and priority, then the whole lifecycle runs through
-the real workflow API with real N1 bearer tokens: assign -> acknowledge ->
-comment -> resolve -> close -> reopen -> disposition. No contract change:
-same request/response shapes and error codes as the service-level tests.
-Requires TEST_DATABASE_URL pointing at campus_incident_test (see
-docs/development.md).
+Reporter creates a real incident (N2); creation itself runs the real
+demo-v1 rule evaluation (N3) and decides department and priority, then the
+whole lifecycle runs through the real workflow API with real N1 bearer
+tokens: assign -> acknowledge -> comment -> resolve -> close -> reopen ->
+disposition. No contract change: same request/response shapes and error
+codes as the service-level tests. Requires TEST_DATABASE_URL pointing at
+campus_incident_test (see docs/development.md).
 """
 
 from types import SimpleNamespace
@@ -94,10 +94,14 @@ def test_full_lifecycle_through_real_api(client, case):
     incident_id = UUID(created["id"])
     assert created["status"] == "reported"
     assert created["version"] == 1
-    assert created["priority"] == "p1"
+    # Creation itself applies the real demo-v1 rule (N3, merged in main):
+    # R03, priority p1, department "Cơ sở vật chất".
     assert created["department_id"] == str(case.facilities.id)
+    assert created["priority"] == "p1"
     assert created["severity"] == "high"
+    assert created["triage_required"] is False
     assert created["rule_evaluation"]["rule_id"] == "R03"
+    assert created["acknowledgment_deadline_at"] is not None
 
     assigned = client.post(
         f"/api/v1/incidents/{incident_id}/assign",
