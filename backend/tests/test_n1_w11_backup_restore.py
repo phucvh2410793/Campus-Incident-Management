@@ -19,6 +19,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_db
+from app.auth.seed_extension import seed_catalog
 from app.auth.seed_large import (
     DEFAULT_LARGE_PASSWORD,
     create_scoped_incidents_for_matrix,
@@ -82,7 +83,9 @@ def test_backup_and_restore_on_clean_database_allows_all_roles_to_login(
         restore_database(str(dump_path), db_url=clean_postgres_db)
 
         # 4. Verify restored DB using verify_restore script logic
-        verified = verify_database_restore(clean_postgres_db, DEFAULT_LARGE_PASSWORD)
+        verified = verify_database_restore(
+            clean_postgres_db, DEFAULT_LARGE_PASSWORD, require_catalog=True
+        )
         assert verified is True, "Post-restore verification must report success"
 
         # 5. Connect directly to restored database and verify live logins
@@ -152,5 +155,6 @@ def test_backup_and_restore_on_clean_database_allows_all_roles_to_login(
                 """
                     )
                 )
+                seed_catalog(sess)
                 sess.commit()
             conn.commit()

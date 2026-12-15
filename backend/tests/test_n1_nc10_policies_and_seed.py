@@ -51,8 +51,8 @@ def test_extension_seed_provides_handlers_for_all_departments_and_catalog(db_ses
     }
     seed_demo(db_session, demo_passwords)
     counts = seed_extension(db_session, "Extension-handler-pass-2026!")
-    assert counts["categories"] == 8
-    assert counts["locations"] == 8
+    assert counts["categories"] == 0
+    assert counts["locations"] == 0
     assert counts["handlers"] == len(EXTENSION_HANDLERS)
 
     # Idempotent rerun creates nothing new

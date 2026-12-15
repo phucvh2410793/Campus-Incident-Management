@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app import main
+from app.admin.models import IncidentCategory, Location
 from app.auth.dependencies import get_db
 from app.auth.policy import Principal, get_principal
 from app.automation.models import OutboxEvent
@@ -42,12 +43,18 @@ def case():
             tables=[
                 Department.__table__,
                 User.__table__,
+                IncidentCategory.__table__,
+                Location.__table__,
                 Incident.__table__,
                 Assignment.__table__,
                 StatusHistory.__table__,
                 AuditLog.__table__,
                 OutboxEvent.__table__,
             ],
+        )
+        connection.execute(
+            IncidentCategory.__table__.insert(),
+            {"id": uuid4(), "code": "water_leak", "name": "Water leak"},
         )
         connection.commit()
         with Session(connection, expire_on_commit=False) as session:

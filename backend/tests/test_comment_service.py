@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles, deregister
 from sqlalchemy.orm import Session
 
+from app.admin.models import IncidentCategory, Location
 from app.auth.policy import Principal
 from app.comments.contracts import CommentRequest
 from app.comments.models import Comment
@@ -36,10 +37,16 @@ def stored():
             tables=[
                 Department.__table__,
                 User.__table__,
+                IncidentCategory.__table__,
+                Location.__table__,
                 Incident.__table__,
                 Comment.__table__,
                 AuditLog.__table__,
             ],
+        )
+        connection.execute(
+            IncidentCategory.__table__.insert(),
+            {"id": uuid4(), "code": "water_leak", "name": "Water leak"},
         )
         connection.commit()
         with Session(connection, expire_on_commit=False) as session:
