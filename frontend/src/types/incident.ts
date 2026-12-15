@@ -1,4 +1,5 @@
-export type Category = 'water_leak' | 'electrical_hazard' | 'phishing'
+export type CoreCategory = 'water_leak' | 'electrical_hazard' | 'phishing'
+export type Category = CoreCategory | (string & {})
 
 export type Status = 'reported' | 'assigned' | 'in_progress' | 'resolved' | 'closed'
 
@@ -24,7 +25,11 @@ export interface PhishingAnswers {
   sender_text?: string | null
 }
 
-export type FormAnswers = WaterLeakAnswers | ElectricalHazardAnswers | PhishingAnswers
+export type FormAnswers =
+  | WaterLeakAnswers
+  | ElectricalHazardAnswers
+  | PhishingAnswers
+  | Record<string, unknown>
 
 export interface RuleEvaluation {
   rule_id: string
