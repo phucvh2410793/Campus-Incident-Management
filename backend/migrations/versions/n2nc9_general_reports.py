@@ -1,58 +1,159 @@
 """Add configurable report categories and locations while retaining legacy reports."""
 
+from uuid import UUID
+
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects.postgresql import insert
 
 revision = "n2nc9_general_reports"
-down_revision = "n3w12_event_snapshot"
+down_revision = "n1_nc9_catalog"
 branch_labels = None
 depends_on = None
 
 
+CATEGORIES = (
+    (
+        "30000000-0000-4000-8000-000000000001",
+        "water_leak",
+        "Rò nước / Ống nước",
+        "Sự cố rò rỉ nước, tràn nước hoặc hư hỏng hệ thống cấp thoát nước.",
+        10,
+    ),
+    (
+        "30000000-0000-4000-8000-000000000002",
+        "electrical_hazard",
+        "Nguy hiểm điện",
+        "Dây điện hở, chập cháy, tia lửa điện hoặc mất an toàn nguồn điện.",
+        20,
+    ),
+    (
+        "30000000-0000-4000-8000-000000000003",
+        "phishing",
+        "Lừa đảo / An toàn thông tin",
+        "Email giả mạo, liên kết đáng ngờ hoặc nghi ngờ lộ tài khoản.",
+        30,
+    ),
+    (
+        "30000000-0000-4000-8000-000000000004",
+        "facility_damage",
+        "Hư hỏng cơ sở vật chất",
+        "Bàn ghế, cửa, khóa, điều hòa, đèn chiếu sáng hoặc thiết bị phòng học bị hỏng.",
+        40,
+    ),
+    (
+        "30000000-0000-4000-8000-000000000005",
+        "sanitation",
+        "Vệ sinh môi trường",
+        "Khu vực mất vệ sinh, rác thải, mùi hôi hoặc cần dọn dẹp khẩn.",
+        50,
+    ),
+    (
+        "30000000-0000-4000-8000-000000000006",
+        "lost_found",
+        "Mất đồ / Nhặt được đồ",
+        "Báo mất tài sản cá nhân hoặc bàn giao đồ nhặt được trong khuôn viên.",
+        60,
+    ),
+    (
+        "30000000-0000-4000-8000-000000000007",
+        "student_service",
+        "Dịch vụ sinh viên",
+        "Hỗ trợ thẻ sinh viên, phòng tự học, wifi hoặc tiện ích khuôn viên.",
+        70,
+    ),
+    (
+        "30000000-0000-4000-8000-000000000008",
+        "other_unknown",
+        "Vấn đề khác / Chưa rõ",
+        "Sự cố chưa xác định rõ nhóm; chuyển hàng đợi tiếp nhận chung để phân loại.",
+        80,
+    ),
+)
+LOCATIONS = (
+    ("40000000-0000-4000-8000-000000000001", "A2", "Tòa nhà A2", "building", None),
+    ("40000000-0000-4000-8000-000000000002", "A3", "Tòa nhà A3", "building", None),
+    ("40000000-0000-4000-8000-000000000003", "B1", "Tòa nhà B1", "building", None),
+    (
+        "40000000-0000-4000-8000-000000000011",
+        "A2-SANH",
+        "Sảnh tầng 1 - A2",
+        "area",
+        "40000000-0000-4000-8000-000000000001",
+    ),
+    ("40000000-0000-4000-8000-000000000012", "SAN-CHINH", "Sân chính khuôn viên", "area", None),
+    (
+        "40000000-0000-4000-8000-000000000021",
+        "A2-101",
+        "Phòng A2-101",
+        "room",
+        "40000000-0000-4000-8000-000000000001",
+    ),
+    (
+        "40000000-0000-4000-8000-000000000022",
+        "A2-205",
+        "Phòng A2-205",
+        "room",
+        "40000000-0000-4000-8000-000000000001",
+    ),
+    (
+        "40000000-0000-4000-8000-000000000023",
+        "A3-LAB1",
+        "Phòng Lab A3-1",
+        "room",
+        "40000000-0000-4000-8000-000000000002",
+    ),
+)
+
+
 def upgrade() -> None:
-    categories = op.create_table(
-        "report_categories",
-        sa.Column("id", sa.String(32), primary_key=True),
-        sa.Column("label", sa.String(120), nullable=False),
-        sa.Column("is_active", sa.Boolean(), server_default=sa.true(), nullable=False),
-        sa.Column(
-            "accepts_general_reports", sa.Boolean(), server_default=sa.true(), nullable=False
-        ),
+    categories = sa.table(
+        "incident_categories",
+        sa.column("id", sa.Uuid()),
+        sa.column("code", sa.String()),
+        sa.column("name", sa.String()),
+        sa.column("description", sa.String()),
+        sa.column("sort_order", sa.Integer()),
     )
-    op.bulk_insert(
-        categories,
-        [
-            {"id": code, "label": label, "accepts_general_reports": general}
-            for code, label, general in (
-                ("water_leak", "Rò nước", False),
-                ("electrical_hazard", "Nguy cơ về điện", False),
-                ("phishing", "Lừa đảo trực tuyến", False),
-                ("lost_property", "Mất đồ", True),
-                ("sanitation", "Vệ sinh", True),
-                ("student_services", "Dịch vụ sinh viên", True),
-                ("other", "Khác/chưa rõ", True),
+    for id_, code, name, description, order in CATEGORIES:
+        op.execute(
+            insert(categories)
+            .values(id=UUID(id_), code=code, name=name, description=description, sort_order=order)
+            .on_conflict_do_nothing(index_elements=["code"])
+        )
+    locations = sa.table(
+        "locations",
+        sa.column("id", sa.Uuid()),
+        sa.column("code", sa.String()),
+        sa.column("name", sa.String()),
+        sa.column("location_type", sa.String()),
+        sa.column("parent_id", sa.Uuid()),
+    )
+    for id_, code, name, kind, parent in LOCATIONS:
+        op.execute(
+            insert(locations)
+            .values(
+                id=UUID(id_),
+                code=code,
+                name=name,
+                location_type=kind,
+                parent_id=UUID(parent) if parent else None,
             )
-        ],
-    )
-    locations = op.create_table(
-        "report_locations",
-        sa.Column("id", sa.String(32), primary_key=True),
-        sa.Column("label", sa.String(120), nullable=False),
-        sa.Column("is_active", sa.Boolean(), server_default=sa.true(), nullable=False),
-    )
-    op.bulk_insert(locations, [{"id": "a3", "label": "A3"}])
+            .on_conflict_do_nothing(index_elements=["code"])
+        )
+    op.alter_column("incidents", "category", type_=sa.String(64))
     op.add_column("incidents", sa.Column("category_label", sa.String(120)))
     op.add_column("incidents", sa.Column("location_status", sa.String(20)))
-    op.add_column("incidents", sa.Column("location_id", sa.String(32)))
+    op.add_column("incidents", sa.Column("location_id", sa.String(64)))
     op.execute(
-        "UPDATE incidents SET category_label = report_categories.label "
-        "FROM report_categories WHERE incidents.category = report_categories.id"
+        "UPDATE incidents SET category_label = incident_categories.name "
+        "FROM incident_categories WHERE incidents.category = incident_categories.code"
     )
     op.create_foreign_key(
-        "fk_incidents_report_category", "incidents", "report_categories", ["category"], ["id"]
+        "fk_incidents_report_category", "incidents", "incident_categories", ["category"], ["code"]
     )
     op.create_foreign_key(
-        "fk_incidents_report_location", "incidents", "report_locations", ["location_id"], ["id"]
+        "fk_incidents_report_location", "incidents", "locations", ["location_id"], ["code"]
     )
     op.create_check_constraint(
         "ck_incidents_location",
@@ -76,5 +177,4 @@ def downgrade() -> None:
     op.drop_constraint("fk_incidents_report_category", "incidents", type_="foreignkey")
     for column in ("location_id", "location_status", "category_label"):
         op.drop_column("incidents", column)
-    op.drop_table("report_locations")
-    op.drop_table("report_categories")
+    op.alter_column("incidents", "category", type_=sa.String(32))

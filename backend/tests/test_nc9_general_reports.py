@@ -5,14 +5,15 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import func, select
 
+from app.admin.models import IncidentCategory, Location
 from app.automation.models import OutboxEvent
 from app.automation.publisher import OutboxEventPublisher
-from app.incidents.models import IdempotencyRecord, Incident, ReportCategory, ReportLocation
+from app.incidents.models import IdempotencyRecord, Incident
 from app.models import Department
 from app.rules.engine import MANUAL_QUEUE
 
 REPORT = {
-    "category_id": "lost_property",
+    "category_id": "lost_found",
     "title": "Lost student card",
     "description": "I lost my student card somewhere on campus.",
     "location_status": "unknown",
@@ -33,7 +34,7 @@ def test_general_report_create_replay_and_read(client, auth_headers, db_session)
     create = client.post(PATH, json=REPORT, headers=headers)
     assert create.status_code == 201, create.text
     report = create.json()
-    assert report["category_id"] == "lost_property"
+    assert report["category_id"] == "lost_found"
     assert report["triage_required"] and report["priority"] is None
     assert report["version"] == 1 and report["location_status"] == "unknown"
     assert client.post(PATH, json=REPORT, headers=headers).status_code == 200
@@ -55,7 +56,7 @@ def test_general_report_create_replay_and_read(client, auth_headers, db_session)
         ({"category_id": "water_leak"}, "invalid_category"),
         ({"location_status": "known", "location_id": "missing"}, "invalid_location"),
         ({"location_status": "known"}, "validation_error"),
-        ({"location_id": "a3"}, "validation_error"),
+        ({"location_id": "A3"}, "validation_error"),
         ({"building": "A3"}, "validation_error"),
         ({"answers": {"item": {"unexpected": True}}}, "validation_error"),
     ],
@@ -73,24 +74,24 @@ def test_invalid_general_reports_do_not_create_records(
 
 
 def test_catalog_changes_apply_without_rewriting_saved_reports(client, auth_headers, db_session):
-    category = ReportCategory(id="accessibility", label="Accessibility")
-    location = ReportLocation(id="library", label="Library")
+    category = IncidentCategory(code="accessibility", name="Accessibility")
+    location = Location(code="LIBRARY", name="Library", location_type="building")
     db_session.add_all([category, location])
     db_session.flush()
     catalog = client.get(f"{PATH}/catalog", headers=auth_headers).json()
     assert any(entry["id"] == "accessibility" for entry in catalog["categories"])
     report = {
         **REPORT,
-        "category_id": category.id,
+        "category_id": category.code,
         "location_status": "known",
-        "location_id": location.id,
+        "location_id": location.code,
     }
     headers = {**auth_headers, "Idempotency-Key": str(uuid4())}
     response = client.post(PATH, json=report, headers=headers)
     assert response.status_code == 201, response.text
     assert response.json()["building"] == "Library"
     location.is_active = False
-    category.label = "New label"
+    category.name = "New label"
     db_session.flush()
     denied = client.post(
         PATH, json=report, headers={**auth_headers, "Idempotency-Key": str(uuid4())}

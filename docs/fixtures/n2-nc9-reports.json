@@ -1,7 +1,7 @@
 {
   "valid": [
     {
-      "category_id": "lost_property",
+      "category_id": "lost_found",
       "title": "Mất thẻ sinh viên",
       "description": "Tôi không nhớ chính xác mình làm mất thẻ ở đâu.",
       "location_status": "unknown",
@@ -12,18 +12,18 @@
       "title": "Giấy rác ở hành lang",
       "description": "Có giấy và cốc dùng một lần ở hành lang tầng một.",
       "location_status": "known",
-      "location_id": "a3",
+      "location_id": "A3",
       "location_detail": "Hành lang tầng một"
     },
     {
-      "category_id": "student_services",
+      "category_id": "student_service",
       "title": "Cổng sinh viên không hiện lịch học",
       "description": "Lịch học trên cổng sinh viên chưa hiển thị từ sáng nay.",
       "location_status": "not_applicable",
       "answers": {"channel": "Cổng sinh viên"}
     },
     {
-      "category_id": "other",
+      "category_id": "other_unknown",
       "title": "Có tiếng ồn bất thường",
       "description": "Tôi nghe tiếng ồn lặp lại nhưng chưa rõ nguồn phát.",
       "location_status": "unknown"

@@ -10,11 +10,17 @@ from uuid import UUID
 from sqlalchemy import and_, select, text, tuple_, update
 from sqlalchemy.orm import Session
 
+from app.admin.models import IncidentCategory, Location
 from app.auth.policy import IncidentPolicy, Principal
 from app.automation.publisher import OutboxEventPublisher
 from app.automation.schemas import EventType
-from app.incidents.models import IdempotencyRecord, Incident, ReportCategory, ReportLocation
-from app.incidents.schemas import GeneralReportCreate, ManualTriageRequest, ReportCreateRequest
+from app.incidents.models import IdempotencyRecord, Incident
+from app.incidents.schemas import (
+    LEGACY_CATEGORIES,
+    GeneralReportCreate,
+    ManualTriageRequest,
+    ReportCreateRequest,
+)
 from app.models import Department
 from app.rules.engine import MANUAL_QUEUE, evaluate_incident, evaluate_rule_version
 from app.rules.models import RuleEvaluation, RuleVersion
@@ -155,20 +161,26 @@ def create_incident(
 
         general = isinstance(payload, GeneralReportCreate)
         category_id = payload.category_id if general else payload.category
-        category = db.get(ReportCategory, category_id, with_for_update={"read": True})
+        category = db.scalar(
+            select(IncidentCategory)
+            .where(IncidentCategory.code == category_id)
+            .with_for_update(read=True)
+        )
         if category is None or not category.is_active:
             raise WorkflowViolation("invalid_category", 422)
         location_status = None
         location_id = None
         if general:
-            if not category.accepts_general_reports:
+            if category_id in LEGACY_CATEGORIES:
                 raise WorkflowViolation("invalid_category", 422)
             location_status, location_id = payload.location_status, payload.location_id
             if location_id is not None:
-                location = db.get(ReportLocation, location_id, with_for_update={"read": True})
+                location = db.scalar(
+                    select(Location).where(Location.code == location_id).with_for_update(read=True)
+                )
                 if location is None or not location.is_active:
                     raise WorkflowViolation("invalid_location", 422)
-                building = location.label
+                building = location.name
             else:
                 building = "Chưa rõ" if location_status == "unknown" else "Không áp dụng"
             answers = payload.answers
@@ -202,7 +214,7 @@ def create_incident(
         incident = Incident(
             reporter_id=reporter_id,
             category=category_id,
-            category_label=category.label,
+            category_label=category.name,
             location_status=location_status,
             location_id=location_id,
             title=payload.title,

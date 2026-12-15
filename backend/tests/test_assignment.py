@@ -12,12 +12,13 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app import main
+from app.admin.models import IncidentCategory, Location
 from app.auth.dependencies import get_db
 from app.auth.policy import Principal, get_principal
 from app.automation.models import OutboxEvent
 from app.automation.publisher import OutboxEventPublisher
 from app.comments.logic import require_incident_access
-from app.incidents.models import Incident, ReportCategory, ReportLocation
+from app.incidents.models import Incident
 from app.models import Department, User
 from app.workflow.contracts import AssignRequest, WorkflowViolation
 from app.workflow.models import Assignment, AuditLog, StatusHistory
@@ -42,8 +43,8 @@ def case():
             tables=[
                 Department.__table__,
                 User.__table__,
-                ReportCategory.__table__,
-                ReportLocation.__table__,
+                IncidentCategory.__table__,
+                Location.__table__,
                 Incident.__table__,
                 Assignment.__table__,
                 StatusHistory.__table__,
@@ -52,8 +53,8 @@ def case():
             ],
         )
         connection.execute(
-            ReportCategory.__table__.insert(),
-            {"id": "water_leak", "label": "Water leak", "accepts_general_reports": False},
+            IncidentCategory.__table__.insert(),
+            {"id": uuid4(), "code": "water_leak", "name": "Water leak"},
         )
         connection.commit()
         with Session(connection, expire_on_commit=False) as session:

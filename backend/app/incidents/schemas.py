@@ -86,7 +86,11 @@ IncidentCreateRequest = Annotated[
     Field(discriminator="category"),
 ]
 
-CatalogId = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")]
+LEGACY_CATEGORIES = frozenset({"water_leak", "electrical_hazard", "phishing"})
+CatalogId = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")]
+LocationCode = Annotated[
+    str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+]
 LocationStatus = Literal["known", "unknown", "not_applicable"]
 AnswerKey = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")]
 AnswerText = Annotated[str, Field(min_length=1, max_length=500)]
@@ -95,7 +99,7 @@ AnswerText = Annotated[str, Field(min_length=1, max_length=500)]
 class GeneralReportCreate(ReportFields):
     category_id: CatalogId
     location_status: LocationStatus
-    location_id: CatalogId | None = None
+    location_id: LocationCode | None = None
     answers: dict[AnswerKey, AnswerText | StrictBool | None] = Field(
         default_factory=dict, max_length=20
     )
@@ -122,8 +126,7 @@ def validate_incident_create(payload: object) -> ReportCreateRequest:
 
 
 class CatalogEntry(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: CatalogId
+    id: LocationCode
     label: str
 
 

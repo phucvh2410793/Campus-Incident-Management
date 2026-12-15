@@ -14,10 +14,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.admin.catalog import list_active_categories, list_active_locations
 from app.auth.dependencies import get_db
 from app.auth.policy import IncidentPolicy, Principal, get_principal, require_permission
-from app.incidents.models import Incident, ReportCategory, ReportLocation
+from app.incidents.models import Incident
 from app.incidents.schemas import (
+    LEGACY_CATEGORIES,
     CatalogEntry,
     CatalogId,
     IncidentPage,
@@ -232,15 +234,18 @@ def get_incidents(
 
 @router.get("/catalog", response_model=ReportCatalog)
 def get_report_catalog(principal: CurrentPrincipal, db: DbSession):
-    categories = db.scalars(
-        select(ReportCategory).where(ReportCategory.is_active).order_by(ReportCategory.id)
-    )
-    locations = db.scalars(
-        select(ReportLocation).where(ReportLocation.is_active).order_by(ReportLocation.id)
-    )
     return ReportCatalog(
-        categories=[ReportCategoryEntry.model_validate(category) for category in categories],
-        locations=[CatalogEntry.model_validate(location) for location in locations],
+        categories=[
+            ReportCategoryEntry(
+                id=item.code,
+                label=item.name,
+                accepts_general_reports=item.code not in LEGACY_CATEGORIES,
+            )
+            for item in list_active_categories(db)
+        ],
+        locations=[
+            CatalogEntry(id=item.code, label=item.name) for item in list_active_locations(db)
+        ],
     )
 
 

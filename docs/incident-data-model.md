@@ -14,7 +14,7 @@ Mỗi báo cáo là một dòng trong `incidents`. `answers` là JSONB vì câu 
 | --- | --- | --- |
 | `id` | UUID | Server tạo; request không được gửi ID. |
 | `reporter_id` | UUID | FK đến `users.id`, lấy từ session đăng nhập. |
-| `category` | string, FK | Mã trong `report_categories`. API báo cáo chung dùng tên `category_id`. |
+| `category` | string, FK | Mã `incident_categories.code`. API báo cáo chung dùng tên `category_id`. |
 | `category_label` | string, nullable | Nhãn tại thời điểm tạo báo cáo. Migration điền nhãn cho báo cáo cũ. |
 | `location_status`, `location_id` | string, nullable | Trạng thái và mã địa điểm của báo cáo chung. Báo cáo cũ vẫn dùng `building` và `location_detail`. |
 | `title`, `description`, `building` | string | Giới hạn lần lượt 5–120, 20–2000 và 1–120 ký tự. |
@@ -29,7 +29,7 @@ API kiểm tra `answers` theo schema của từng loại. Request tạo incident
 
 ### Danh mục và địa điểm
 
-Migration `n2nc9_general_reports` tạo `report_categories` và `report_locations`, thêm khóa ngoại và mở rộng danh mục báo cáo. Các mã được giữ ổn định. Khi ngừng dùng một mục, đặt `is_active=false` để giữ liên kết với báo cáo đã lưu. `accepts_general_reports` phân biệt danh mục dùng schema chung với ba danh mục có schema riêng.
+Migration N1 tạo `incident_categories` và `locations`. Migration N2 thêm dữ liệu gốc và khóa ngoại từ incident đến mã trong hai bảng này. Các mã được giữ ổn định. Khi ngừng dùng một mục, đặt `is_active=false` để giữ liên kết với báo cáo đã lưu. `accepts_general_reports` phân biệt danh mục dùng schema chung với ba danh mục có schema riêng.
 
 Chạy `alembic upgrade head` để cập nhật database. Downgrade về schema cũ sẽ bị chặn nếu database đã có báo cáo thuộc danh mục mới, vì schema cũ chỉ nhận ba loại MVP.
 

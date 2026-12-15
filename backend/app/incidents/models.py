@@ -9,23 +9,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base
 
 
-class ReportCategory(Base):
-    __tablename__ = "report_categories"
-
-    id: Mapped[str] = mapped_column(sa.String(32), primary_key=True)
-    label: Mapped[str] = mapped_column(sa.String(120))
-    is_active: Mapped[bool] = mapped_column(server_default=sa.true())
-    accepts_general_reports: Mapped[bool] = mapped_column(server_default=sa.true())
-
-
-class ReportLocation(Base):
-    __tablename__ = "report_locations"
-
-    id: Mapped[str] = mapped_column(sa.String(32), primary_key=True)
-    label: Mapped[str] = mapped_column(sa.String(120))
-    is_active: Mapped[bool] = mapped_column(server_default=sa.true())
-
-
 class Incident(Base):
     __tablename__ = "incidents"
     __table_args__ = (
@@ -72,12 +55,14 @@ class Incident(Base):
     id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
     reporter_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id"), nullable=False)
     category: Mapped[str] = mapped_column(
-        sa.ForeignKey("report_categories.id", name="fk_incidents_report_category"), nullable=False
+        sa.String(64),
+        sa.ForeignKey("incident_categories.code", name="fk_incidents_report_category"),
+        nullable=False,
     )
     category_label: Mapped[str | None] = mapped_column(sa.String(120))
     location_status: Mapped[str | None] = mapped_column(sa.String(20))
     location_id: Mapped[str | None] = mapped_column(
-        sa.ForeignKey("report_locations.id", name="fk_incidents_report_location")
+        sa.String(64), sa.ForeignKey("locations.code", name="fk_incidents_report_location")
     )
     title: Mapped[str] = mapped_column(sa.String(120), nullable=False)
     description: Mapped[str] = mapped_column(sa.String(2000), nullable=False)
