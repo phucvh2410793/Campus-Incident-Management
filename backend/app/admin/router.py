@@ -7,14 +7,23 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.admin.models import AdminAuditLog
+from app.admin.models import AdminAuditLog, IncidentCategory, Location
 from app.admin.schemas import (
+    AdminAuditLogSummary,
+    CategoryCreate,
+    CategoryPatch,
+    CategorySummary,
     DepartmentCreate,
+    DepartmentPatch,
     DepartmentSummary,
+    LocationCreate,
+    LocationPatch,
+    LocationSummary,
+    LocationType,
     Role,
     RuleVersionCreate,
     RuleVersionSummary,
@@ -134,6 +143,7 @@ def list_users(
     role: Role | None = None,
     department_id: UUID | None = None,
     is_active: bool | None = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
 ):
     statement = select(User)
     if cursor is not None:
@@ -144,6 +154,11 @@ def list_users(
         statement = statement.where(User.department_id == department_id)
     if is_active is not None:
         statement = statement.where(User.is_active == is_active)
+    if q is not None and q.strip():
+        pattern = f"%{q.strip().lower()}%"
+        statement = statement.where(
+            or_(func.lower(User.email).like(pattern), func.lower(User.display_name).like(pattern))
+        )
     users = db.scalars(statement.order_by(User.id).limit(limit + 1)).all()
     return UserPage(
         items=[UserSummary.model_validate(user) for user in users[:limit]],
@@ -197,17 +212,22 @@ def update_user(
 
     before = user_snapshot(user)
     role_or_department_changed = role != user.role or department_id != user.department_id
+    password_changed = "password" in payload.model_fields_set and payload.password is not None
+    if "display_name" in payload.model_fields_set and payload.display_name is not None:
+        user.display_name = payload.display_name
     user.role = role
     user.department_id = department_id
+    if password_changed:
+        user.password_hash = hash_password(payload.password)  # type: ignore[arg-type]
     if "is_active" in payload.model_fields_set:
         if payload.is_active is False:
             lock_user(db, user)
         else:
             user.is_active = True
-    if role_or_department_changed:
+    if role_or_department_changed or password_changed:
         revoke_user_sessions(db, user.id)
     after = user_snapshot(user)
-    if before != after:
+    if before != after or password_changed:
         record_audit(db, request, actor, "user.updated", "user", user.id, before, after)
     error = commit_or_conflict(db, request)
     return error or UserSummary.model_validate(user)
@@ -242,10 +262,321 @@ def create_department(
         "department",
         department.id,
         {},
-        {"id": str(department.id), "name": department.name},
+        {"id": str(department.id), "name": department.name, "is_active": department.is_active},
     )
     error = commit_or_conflict(db, request)
     return error or DepartmentSummary.model_validate(department)
+
+
+@router.patch("/departments/{department_id}", response_model=DepartmentSummary)
+def update_department(
+    department_id: UUID,
+    payload: DepartmentPatch,
+    request: Request,
+    actor: Administrator,
+    db: Database,
+):
+    department = db.scalar(
+        select(Department).where(Department.id == department_id).with_for_update()
+    )
+    if department is None:
+        return admin_error(request, 404, "not_found")
+
+    before = {
+        "id": str(department.id),
+        "name": department.name,
+        "is_active": department.is_active,
+    }
+    if "name" in payload.model_fields_set and payload.name is not None:
+        conflict = db.scalar(
+            select(Department.id).where(
+                func.lower(Department.name) == payload.name.lower(),
+                Department.id != department_id,
+            )
+        )
+        if conflict is not None:
+            return admin_error(request, 409, "department_conflict")
+        department.name = payload.name
+    if "is_active" in payload.model_fields_set and payload.is_active is not None:
+        department.is_active = payload.is_active
+
+    after = {
+        "id": str(department.id),
+        "name": department.name,
+        "is_active": department.is_active,
+    }
+    if before != after:
+        record_audit(
+            db, request, actor, "department.updated", "department", department.id, before, after
+        )
+    error = commit_or_conflict(db, request)
+    return error or DepartmentSummary.model_validate(department)
+
+
+def category_snapshot(category: IncidentCategory) -> dict:
+    return {
+        "id": str(category.id),
+        "code": category.code,
+        "name": category.name,
+        "description": category.description,
+        "default_department_id": (
+            str(category.default_department_id) if category.default_department_id else None
+        ),
+        "is_active": category.is_active,
+        "sort_order": category.sort_order,
+    }
+
+
+@router.get("/categories", response_model=list[CategorySummary])
+def list_categories(
+    actor: Administrator,
+    db: Database,
+    is_active: bool | None = None,
+):
+    stmt = select(IncidentCategory)
+    if is_active is not None:
+        stmt = stmt.where(IncidentCategory.is_active == is_active)
+    items = db.scalars(
+        stmt.order_by(IncidentCategory.sort_order, IncidentCategory.name, IncidentCategory.id)
+    ).all()
+    return [CategorySummary.model_validate(item) for item in items]
+
+
+@router.post("/categories", response_model=CategorySummary, status_code=201)
+def create_category(
+    payload: CategoryCreate, request: Request, actor: Administrator, db: Database
+):
+    if payload.default_department_id is not None and db.get(
+        Department, payload.default_department_id
+    ) is None:
+        return admin_error(request, 422, "invalid_department")
+
+    conflict = db.scalar(
+        select(IncidentCategory.id).where(
+            or_(
+                func.lower(IncidentCategory.code) == payload.code.lower(),
+                func.lower(IncidentCategory.name) == payload.name.lower(),
+            )
+        )
+    )
+    if conflict is not None:
+        return admin_error(request, 409, "category_conflict")
+
+    category = IncidentCategory(
+        code=payload.code,
+        name=payload.name,
+        description=payload.description,
+        default_department_id=payload.default_department_id,
+        is_active=True,
+        sort_order=payload.sort_order,
+    )
+    db.add(category)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return admin_error(request, 409, "category_conflict")
+
+    record_audit(
+        db,
+        request,
+        actor,
+        "category.created",
+        "category",
+        category.id,
+        {},
+        category_snapshot(category),
+    )
+    error = commit_or_conflict(db, request)
+    return error or CategorySummary.model_validate(category)
+
+
+@router.patch("/categories/{category_id}", response_model=CategorySummary)
+def update_category(
+    category_id: UUID,
+    payload: CategoryPatch,
+    request: Request,
+    actor: Administrator,
+    db: Database,
+):
+    category = db.scalar(
+        select(IncidentCategory).where(IncidentCategory.id == category_id).with_for_update()
+    )
+    if category is None:
+        return admin_error(request, 404, "not_found")
+
+    if (
+        "default_department_id" in payload.model_fields_set
+        and payload.default_department_id is not None
+        and db.get(Department, payload.default_department_id) is None
+    ):
+        return admin_error(request, 422, "invalid_department")
+
+    before = category_snapshot(category)
+    if "name" in payload.model_fields_set and payload.name is not None:
+        conflict = db.scalar(
+            select(IncidentCategory.id).where(
+                func.lower(IncidentCategory.name) == payload.name.lower(),
+                IncidentCategory.id != category_id,
+            )
+        )
+        if conflict is not None:
+            return admin_error(request, 409, "category_conflict")
+        category.name = payload.name
+    if "description" in payload.model_fields_set:
+        category.description = payload.description
+    if "default_department_id" in payload.model_fields_set:
+        category.default_department_id = payload.default_department_id
+    if "is_active" in payload.model_fields_set and payload.is_active is not None:
+        category.is_active = payload.is_active
+    if "sort_order" in payload.model_fields_set and payload.sort_order is not None:
+        category.sort_order = payload.sort_order
+
+    after = category_snapshot(category)
+    if before != after:
+        record_audit(
+            db, request, actor, "category.updated", "category", category.id, before, after
+        )
+    error = commit_or_conflict(db, request)
+    return error or CategorySummary.model_validate(category)
+
+
+def location_snapshot(location: Location) -> dict:
+    return {
+        "id": str(location.id),
+        "code": location.code,
+        "name": location.name,
+        "location_type": location.location_type,
+        "parent_id": str(location.parent_id) if location.parent_id else None,
+        "is_active": location.is_active,
+    }
+
+
+def invalid_location_parent(
+    db: Session, location_type: str, parent_id: UUID | None, self_id: UUID | None = None
+) -> bool:
+    if parent_id is None:
+        return False
+    if self_id is not None and parent_id == self_id:
+        return True
+    if location_type == "building":
+        return True
+    parent = db.get(Location, parent_id)
+    if parent is None:
+        return True
+    if location_type == "area":
+        return parent.location_type != "building"
+    if location_type == "room":
+        return parent.location_type not in {"building", "area"}
+    return True
+
+
+@router.get("/locations", response_model=list[LocationSummary])
+def list_locations(
+    actor: Administrator,
+    db: Database,
+    location_type: LocationType | None = None,
+    parent_id: UUID | None = None,
+    is_active: bool | None = None,
+):
+    stmt = select(Location)
+    if location_type is not None:
+        stmt = stmt.where(Location.location_type == location_type)
+    if parent_id is not None:
+        stmt = stmt.where(Location.parent_id == parent_id)
+    if is_active is not None:
+        stmt = stmt.where(Location.is_active == is_active)
+    items = db.scalars(stmt.order_by(Location.location_type, Location.name, Location.id)).all()
+    return [LocationSummary.model_validate(item) for item in items]
+
+
+@router.post("/locations", response_model=LocationSummary, status_code=201)
+def create_location(
+    payload: LocationCreate, request: Request, actor: Administrator, db: Database
+):
+    if invalid_location_parent(db, payload.location_type, payload.parent_id):
+        return admin_error(request, 422, "invalid_parent_location")
+
+    if db.scalar(select(Location.id).where(func.lower(Location.code) == payload.code.lower())):
+        return admin_error(request, 409, "location_conflict")
+
+    location = Location(
+        code=payload.code,
+        name=payload.name,
+        location_type=payload.location_type,
+        parent_id=payload.parent_id,
+        is_active=True,
+    )
+    db.add(location)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return admin_error(request, 409, "location_conflict")
+
+    record_audit(
+        db,
+        request,
+        actor,
+        "location.created",
+        "location",
+        location.id,
+        {},
+        location_snapshot(location),
+    )
+    error = commit_or_conflict(db, request)
+    return error or LocationSummary.model_validate(location)
+
+
+@router.patch("/locations/{location_id}", response_model=LocationSummary)
+def update_location(
+    location_id: UUID,
+    payload: LocationPatch,
+    request: Request,
+    actor: Administrator,
+    db: Database,
+):
+    location = db.scalar(select(Location).where(Location.id == location_id).with_for_update())
+    if location is None:
+        return admin_error(request, 404, "not_found")
+
+    new_parent_id = (
+        payload.parent_id if "parent_id" in payload.model_fields_set else location.parent_id
+    )
+    if invalid_location_parent(db, location.location_type, new_parent_id, self_id=location_id):
+        return admin_error(request, 422, "invalid_parent_location")
+
+    before = location_snapshot(location)
+    if "name" in payload.model_fields_set and payload.name is not None:
+        location.name = payload.name
+    if "parent_id" in payload.model_fields_set:
+        location.parent_id = payload.parent_id
+    if "is_active" in payload.model_fields_set and payload.is_active is not None:
+        location.is_active = payload.is_active
+
+    after = location_snapshot(location)
+    if before != after:
+        record_audit(
+            db, request, actor, "location.updated", "location", location.id, before, after
+        )
+    error = commit_or_conflict(db, request)
+    return error or LocationSummary.model_validate(location)
+
+
+@router.get("/audit-logs", response_model=list[AdminAuditLogSummary])
+def list_audit_logs(
+    actor: Administrator,
+    db: Database,
+    target_type: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+):
+    stmt = select(AdminAuditLog)
+    if target_type is not None:
+        stmt = stmt.where(AdminAuditLog.target_type == target_type)
+    items = db.scalars(
+        stmt.order_by(AdminAuditLog.created_at.desc(), AdminAuditLog.id.desc()).limit(limit)
+    ).all()
+    return [AdminAuditLogSummary.model_validate(item) for item in items]
 
 
 @router.get("/rules", response_model=list[RuleVersionSummary])

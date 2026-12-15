@@ -93,6 +93,7 @@ class Incident(Base):
     acknowledged_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     resolved_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    resolution_confirmation: Mapped[dict | None] = mapped_column(sa.JSON)
     acknowledgment_deadline_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     escalation_level: Mapped[int] = mapped_column(sa.Integer, nullable=False, server_default="0")
 

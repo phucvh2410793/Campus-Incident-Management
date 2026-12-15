@@ -26,10 +26,24 @@ Các field ngoài hợp đồng bị từ chối bằng `422`, đặc biệt `re
 - `POST /incidents` giữ nguyên ba payload cũ và chấp nhận payload báo cáo chung có `category_id`, `title`, `description`, `location_status`, cùng các trường tuỳ chọn `location_id`, `location_detail`, `observed_at`, `answers`. `answers` là object tối đa 20 mục. Key là mã chữ thường, chữ số hoặc gạch dưới, dài tối đa 32 ký tự. Giá trị là chuỗi tối đa 500 ký tự, boolean hoặc null.
 - `location_status=known` yêu cầu `location_id` đang hoạt động và cho phép mô tả chi tiết. Với `unknown` hoặc `not_applicable`, bỏ cả ID lẫn mô tả vị trí. Response giữ `building` để hiển thị tên địa điểm hoặc nhãn tương ứng.
 - ID danh mục sai, bị tắt hoặc chọn schema chung cho một trong ba loại cũ trả `422 invalid_category`. ID địa điểm sai hoặc bị tắt trả `422 invalid_location`. Các lỗi hình dạng payload trả `422 validation_error`.
-- Dùng `GET /incidents?category_id=lost_property` để lọc. Kết quả danh sách và chi tiết có `category_id` và `category_label`. Chi tiết có thêm `location_status`, `location_id`. Các báo cáo cũ dùng vị trí nhập tự do có hai trường mới về vị trí là null. Tên danh mục được chụp tại thời điểm lưu báo cáo để lịch sử vẫn đọc được khi danh mục đổi tên hoặc bị tắt.
+- Dùng `GET /incidents?category_id=lost_found` để lọc. `category_id` và `location_id` là trường `code` từ catalog N1. Màn quản trị dùng UUID để sửa từng mục. Response có nhãn danh mục chụp khi lưu báo cáo, kể cả sau khi quản trị viên đổi tên hoặc tắt danh mục.
 - Request tạo vẫn dùng `Idempotency-Key`. Mỗi báo cáo mới lưu incident, kết quả rule, key và outbox trong cùng transaction. Nhóm chưa có rule vào hàng chờ triage với priority null. n8n xử lý outbox sau khi backend lưu thành công.
 
 Xem [payload mẫu hợp lệ và sai cho N2-NC9](fixtures/n2-nc9-reports.json).
+
+### Nháp, yêu cầu bổ sung và phản hồi kết quả
+
+| Endpoint | Quyền và hành vi |
+| --- | --- |
+| `GET /incidents/drafts/current` | Trả nháp của tài khoản đang đăng nhập. `404` nếu chưa có nháp. |
+| `PUT /incidents/drafts/current` | Gửi `payload` và `expected_version`. Dùng `null` khi tạo lần đầu. Trả `409 draft_conflict` nếu phiên khác đã cập nhật. |
+| `DELETE /incidents/drafts/current?expected_version=1` | Xóa nháp đúng phiên bản. `204` khi đã xóa hoặc không còn nháp. |
+| `GET /incidents/{id}/feedback` | Người có quyền xem hồ sơ đọc yêu cầu, câu trả lời và xác nhận kết quả. |
+| `POST /incidents/{id}/info-requests` | Nhân viên có quyền xử lý gửi `text` và `expected_version` khi hồ sơ còn mở. |
+| `POST /incidents/{id}/info-requests/{request_id}/reply` | Người tạo báo cáo gửi `text` và `expected_version` vào đúng yêu cầu. |
+| `POST /incidents/{id}/resolution-confirmation` | Người tạo báo cáo xác nhận `confirmed` hoặc `disagreed` cho lần xử lý hiện tại. Cần `expected_version` và lý do ít nhất 5 ký tự khi chưa đồng ý. |
+
+Các thao tác phản hồi cập nhật version, audit và inbox cùng transaction. Inbox chứa nội dung nhắc chung và liên kết tới hồ sơ. API kiểm quyền hồ sơ khi người nhận mở liên kết. Nhân viên dùng thêm `handler_id`, `reported_from`, `reported_to`, `queue=awaiting_information`, `queue=unassigned` hoặc `overdue=true` để lọc hàng đợi. Ngày lọc tính theo UTC và bao gồm ngày kết thúc.
 
 ### Lỗi chung
 

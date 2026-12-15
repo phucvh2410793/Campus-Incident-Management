@@ -1,6 +1,6 @@
 """Incident creation and scoped read APIs."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -194,12 +194,20 @@ def get_incidents(
     department_id: UUID | None = None,
     triage_required: bool | None = None,
     overdue: bool | None = None,
+    handler_id: UUID | None = None,
+    reported_from: date | None = None,
+    reported_to: date | None = None,
+    queue: Literal["awaiting_information", "unassigned"] | None = None,
 ):
     if category is not None and category_id is not None and category != category_id:
         return error_response(
             422, "validation_error", "category and category_id must match", _request_id(request)
         )
     now = datetime.now(UTC)
+    if reported_to == date.max or (reported_from and reported_to and reported_from > reported_to):
+        return error_response(
+            422, "validation_error", "Invalid report date range", _request_id(request)
+        )
     try:
         incidents, next_cursor = list_incidents(
             db,
@@ -213,6 +221,16 @@ def get_incidents(
             triage_required=triage_required,
             overdue=overdue,
             now=now,
+            handler_id=handler_id,
+            reported_from=(
+                datetime.combine(reported_from, time.min, UTC) if reported_from else None
+            ),
+            reported_before=(
+                datetime.combine(reported_to + timedelta(days=1), time.min, UTC)
+                if reported_to
+                else None
+            ),
+            queue=queue,
         )
     except ValueError:
         return error_response(422, "validation_error", "Invalid cursor", _request_id(request))

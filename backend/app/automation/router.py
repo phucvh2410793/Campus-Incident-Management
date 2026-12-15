@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from app.automation.inbox import InboxService
+from app.automation.inbox_router import router as inbox_router
 from app.automation.models import Notification, OutboxEvent
 from app.automation.notifications import (
     DemoEmailSender,
@@ -18,12 +20,13 @@ from app.automation.notifications import (
 )
 from app.automation.publisher import get_event_publisher
 from app.automation.repository import NotificationRepository, OutboxRepository
+from app.automation.schemas import EventType, InboxNotificationDTO
 from app.automation.security import WebhookVerificationResult, require_valid_webhook_signature
 from app.automation.service_auth import ServicePrincipal, get_optional_db, require_service_bearer
 from app.automation.webhook import sanitize_error_message
 from app.sla.service import SlaEscalationService
 
-router = APIRouter(
+internal_router = APIRouter(
     prefix="/internal",
     tags=["internal"],
     dependencies=[Depends(require_service_bearer)],
@@ -288,8 +291,8 @@ def _decode_cursor(cursor_str: str) -> tuple[datetime, uuid.UUID]:
 # ---------------------------------------------------------------------------
 
 
-@router.get("/events/failed", response_model=ListFailedEventsResponse)
-@router.get("/dead-letter/events", response_model=ListFailedEventsResponse)
+@internal_router.get("/events/failed", response_model=ListFailedEventsResponse)
+@internal_router.get("/dead-letter/events", response_model=ListFailedEventsResponse)
 def list_failed_events_endpoint(
     db: Annotated[Session | None, Depends(get_optional_db)],
     service: Annotated[ServicePrincipal, Depends(require_service_bearer)],
@@ -357,7 +360,7 @@ def list_failed_events_endpoint(
     )
 
 
-@router.get("/events/{event_id}", response_model=EventMetadataResponse)
+@internal_router.get("/events/{event_id}", response_model=EventMetadataResponse)
 def get_internal_event_metadata(
     event_id: uuid.UUID,
     db: Annotated[Session | None, Depends(get_optional_db)],
@@ -401,7 +404,7 @@ def get_internal_event_metadata(
     )
 
 
-@router.post("/events/{event_id}/evaluate", response_model=EvaluateResponse)
+@internal_router.post("/events/{event_id}/evaluate", response_model=EvaluateResponse)
 def evaluate_internal_event(
     event_id: uuid.UUID,
     payload: EvaluateRequest,
@@ -457,6 +460,7 @@ def evaluate_internal_event(
             updated_at=record.occurred_at,
         )
         dispatch_notification_task(db, event_id, email)
+        InboxService(db).materialize_outbox_event(record)
         db.commit()
         return EvaluateResponse(
             incident_id=incident.id,
@@ -500,6 +504,9 @@ def evaluate_internal_event(
                     sa.select(OutboxEvent).where(OutboxEvent.id == event_id).with_for_update()
                 )
                 if record.evaluation_result is not None:
+                    created_items = InboxService(db).materialize_outbox_event(record)
+                    if any(created for _, created in created_items):
+                        db.commit()
                     return EvaluateResponse(**record.evaluation_result)
 
                 # Create already classifies atomically. Only untouched legacy records
@@ -546,6 +553,7 @@ def evaluate_internal_event(
                     incident_version=incident.version,
                 )
                 record.evaluation_result = response.model_dump(mode="json")
+                InboxService(db).materialize_outbox_event(record)
                 db.commit()
                 return response
         except HTTPException:
@@ -573,7 +581,7 @@ def evaluate_internal_event(
     return EvaluateResponse(**eval_result)
 
 
-@router.post("/events/{event_id}/complete", response_model=CompleteEventResponse)
+@internal_router.post("/events/{event_id}/complete", response_model=CompleteEventResponse)
 def complete_internal_event(
     event_id: uuid.UUID,
     payload: CompleteEventRequest,
@@ -631,7 +639,7 @@ def complete_internal_event(
     )
 
 
-@router.post("/notifications/claim", response_model=ClaimNotificationResponse)
+@internal_router.post("/notifications/claim", response_model=ClaimNotificationResponse)
 def claim_internal_notification(
     payload: ClaimNotificationRequest,
     db: Annotated[Session | None, Depends(get_optional_db)],
@@ -661,7 +669,7 @@ def claim_internal_notification(
     )
 
 
-@router.post(
+@internal_router.post(
     "/notifications/{notification_id}/complete",
     response_model=CompleteNotificationResponse,
 )
@@ -700,7 +708,7 @@ def complete_internal_notification(
     )
 
 
-@router.post("/sla/check", response_model=SlaCheckResponse)
+@internal_router.post("/sla/check", response_model=SlaCheckResponse)
 def check_sla_internal(
     db: Annotated[Session | None, Depends(get_optional_db)],
     service: Annotated[ServicePrincipal, Depends(require_service_bearer)],
@@ -725,7 +733,7 @@ def check_sla_internal(
     )
 
 
-@router.post("/webhooks/verify")
+@internal_router.post("/webhooks/verify")
 def verify_incoming_webhook_endpoint(
     verification: Annotated[WebhookVerificationResult, Depends(require_valid_webhook_signature)],
 ) -> dict[str, Any]:
@@ -742,7 +750,7 @@ def verify_incoming_webhook_endpoint(
 # ---------------------------------------------------------------------------
 
 
-@router.post("/notifications/dispatch", response_model=DispatchNotificationResponse)
+@internal_router.post("/notifications/dispatch", response_model=DispatchNotificationResponse)
 def dispatch_test_notification_endpoint(
     payload: DispatchNotificationRequest,
     db: Annotated[Session | None, Depends(get_optional_db)],
@@ -900,7 +908,7 @@ def dispatch_test_notification_endpoint(
     )
 
 
-@router.get("/notifications", response_model=ListNotificationsResponse)
+@internal_router.get("/notifications", response_model=ListNotificationsResponse)
 def list_notifications_endpoint(
     db: Annotated[Session | None, Depends(get_optional_db)],
     service: Annotated[ServicePrincipal, Depends(require_service_bearer)],
@@ -976,7 +984,7 @@ def list_notifications_endpoint(
     )
 
 
-@router.post(
+@internal_router.post(
     "/notifications/{notification_id}/retry",
     response_model=AdminRetryNotificationResponse,
     status_code=status.HTTP_202_ACCEPTED,
@@ -1037,12 +1045,12 @@ def retry_notification_endpoint(
 # ---------------------------------------------------------------------------
 
 
-@router.post(
+@internal_router.post(
     "/events/{event_id}/retry",
     response_model=AdminRetryEventResponse,
     status_code=status.HTTP_202_ACCEPTED,
 )
-@router.post(
+@internal_router.post(
     "/dead-letter/events/{event_id}/retry",
     response_model=AdminRetryEventResponse,
     status_code=status.HTTP_202_ACCEPTED,
@@ -1098,7 +1106,7 @@ def retry_failed_event_endpoint(
     )
 
 
-@router.get("/dead-letter/summary", response_model=DeadLetterSummaryResponse)
+@internal_router.get("/dead-letter/summary", response_model=DeadLetterSummaryResponse)
 def get_dead_letter_summary_endpoint(
     db: Annotated[Session | None, Depends(get_optional_db)],
     service: Annotated[ServicePrincipal, Depends(require_service_bearer)],
@@ -1146,3 +1154,128 @@ def get_dead_letter_summary_endpoint(
         failed_notifications_count=f_notifs,
         uncertain_notifications_count=u_notifs,
     )
+
+
+# ---------------------------------------------------------------------------
+# N5-NC9: Internal Inbox Materialization Endpoints
+# ---------------------------------------------------------------------------
+
+
+class InternalInboxDispatchRequest(BaseModel):
+    """Internal request to materialize deduplicated personal inbox items for an event."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: uuid.UUID
+    event_type: EventType
+    incident_id: uuid.UUID
+    occurred_at: datetime | None = None
+    public_state: str | None = None
+    visibility: Literal["public", "internal"] | None = None
+    author_role: str | None = None
+
+
+class InternalInboxDispatchResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: uuid.UUID
+    created_count: int
+    deduped_count: int
+    items: list[InboxNotificationDTO]
+
+
+@internal_router.post("/inbox/dispatch", response_model=InternalInboxDispatchResponse)
+def dispatch_internal_inbox_endpoint(
+    payload: InternalInboxDispatchRequest,
+    db: Annotated[Session | None, Depends(get_optional_db)],
+    service: Annotated[ServicePrincipal, Depends(require_service_bearer)],
+) -> InternalInboxDispatchResponse:
+    """POST /internal/inbox/dispatch - Materialize personal inbox notifications safely.
+
+    Resolves recipients and safe summaries strictly from database state; never trusts
+    title/summary/deep_link/recipient from request body. Deduplicates by
+    (event_id, recipient_user_id) and leaves email delivery independent.
+    """
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is unavailable",
+        )
+
+    from app.incidents.models import Incident
+
+    incident = db.get(Incident, payload.incident_id)
+    if incident is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found")
+
+    metadata: dict[str, Any] = {}
+    if payload.public_state is not None:
+        metadata["public_state"] = payload.public_state
+    if payload.visibility is not None:
+        metadata["visibility"] = payload.visibility
+    if payload.author_role is not None:
+        metadata["author_role"] = payload.author_role
+
+    try:
+        results = InboxService(db).materialize_for_incident(
+            event_id=payload.event_id,
+            event_type=payload.event_type,
+            incident=incident,
+            occurred_at=payload.occurred_at or datetime.now(UTC),
+            metadata=metadata,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    db.commit()
+    created_count = sum(1 for _, created in results if created)
+    deduped_count = sum(1 for _, created in results if not created)
+    return InternalInboxDispatchResponse(
+        event_id=payload.event_id,
+        created_count=created_count,
+        deduped_count=deduped_count,
+        items=[InboxNotificationDTO.model_validate(rec) for rec, _ in results],
+    )
+
+
+@internal_router.post(
+    "/events/{event_id}/inbox",
+    response_model=InternalInboxDispatchResponse,
+)
+def materialize_event_inbox_endpoint(
+    event_id: uuid.UUID,
+    db: Annotated[Session | None, Depends(get_optional_db)],
+    service: Annotated[ServicePrincipal, Depends(require_service_bearer)],
+) -> InternalInboxDispatchResponse:
+    """POST /internal/events/{id}/inbox - Materialize inbox items for an outbox event."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is unavailable",
+        )
+
+    record = OutboxRepository(db).get_event(event_id)
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Outbox event with ID '{event_id}' not found",
+        )
+
+    results = InboxService(db).materialize_outbox_event(record)
+    db.commit()
+    created_count = sum(1 for _, created in results if created)
+    deduped_count = sum(1 for _, created in results if not created)
+    return InternalInboxDispatchResponse(
+        event_id=event_id,
+        created_count=created_count,
+        deduped_count=deduped_count,
+        items=[InboxNotificationDTO.model_validate(rec) for rec, _ in results],
+    )
+
+
+router = APIRouter()
+router.include_router(internal_router)
+router.include_router(inbox_router)

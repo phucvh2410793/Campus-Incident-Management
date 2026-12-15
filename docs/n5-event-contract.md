@@ -469,3 +469,21 @@ resolution text, internal note or file. The event processor calls the existing e
 endpoint, which sends only to the incident reporter and never reclassifies this event.
 The notification key `(event_id, kind, recipient_user_id)` suppresses replay, including
 `sent` and `uncertain` outcomes. A retry uses the original state snapshot.
+
+## 18. Inbox cá nhân & Event thông báo mới (N5-NC9)
+
+`backend/app/automation/inbox.py` và `backend/app/automation/inbox_router.py` triển khai hộp thư thông báo cá nhân trên web, tách biệt hoàn toàn với trạng thái gửi email (`notifications`):
+
+### DTO và Endpoint người dùng (`/api/v1/inbox/*`)
+- `GET /api/v1/inbox`: Danh sách thông báo cá nhân theo `current_user.id` với phân trang keyset cursor (`created_at DESC, id DESC`), lọc `unread_only`, `is_read`, `kind`, trả `items`, `next_cursor`, `unread_count`.
+- `GET /api/v1/inbox/unread-count`: Trả về `{"unread_count": int}` của đúng user đang đăng nhập.
+- `GET /api/v1/inbox/{id}`: Trả chi tiết một mục inbox thuộc `current_user.id` (truy cập chéo trả `404 not_found`).
+- `POST /api/v1/inbox/{id}/read` & `POST /api/v1/inbox/read-all`: Đánh dấu đã đọc (`is_read=true`, `read_at=UTC`), idempotent, **không** làm thay đổi hay kích hoạt lại bảng email `notifications`.
+- `GET /api/v1/inbox/{id}/open`: Kiểm tra đồng thời quyền sở hữu inbox **và** quyền xem hồ sơ trực tiếp qua `IncidentPolicy.can_view()` trước khi trả `deep_link` (`/incidents/{id}` cho reporter, `/staff/incidents/{id}` cho staff được phép).
+
+### Event Mapping, Fixture & Dedupe
+- Fixture chuẩn nằm tại `workflows/events/inbox_mapping_fixtures.json`, `workflows/events/incident_state_changed.json`, `workflows/events/incident_commented.json`, `workflows/events/incident_supplemented.json` và `backend/app/automation/fixtures.py`.
+- Hỗ trợ ánh xạ cho `incident.reported`, `incident.assigned`, `incident.priority_changed`, `incident.state_changed`, `sla.escalated`, `incident.commented`, `incident.supplemented`.
+- Bảng `inbox_notifications` (migration `n5_nc9_personal_inbox`) khóa duy nhất theo `(event_id, recipient_user_id)` bằng `INSERT ... ON CONFLICT DO NOTHING`, bảo đảm retry/replay không tạo bản ghi trùng và không reset trạng thái `is_read`.
+- `validate_inbox_safety()` chặn tuyệt đối evidence, attachment, ghi chú nội bộ, mật khẩu/token/secret, nội dung mô tả riêng tư và link `/staff/*` gửi nhầm cho reporter.
+- Endpoint nội bộ `POST /internal/inbox/dispatch` và `POST /internal/events/{event_id}/inbox` (chỉ nhận service bearer token) cho phép n8n hoặc worker đồng bộ inbox độc lập với việc gửi email.

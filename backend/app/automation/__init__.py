@@ -6,7 +6,17 @@ service bearer authentication for /internal/* endpoints, and fixtures for n8n or
 """
 
 from app.automation.config import OutboxSettings
-from app.automation.models import Notification, OutboxEvent
+from app.automation.inbox import (
+    EVENT_INBOX_MAPPING_RULES,
+    InboxRepository,
+    InboxSecurityError,
+    InboxService,
+    PreparedInboxNotification,
+    build_inbox_notification_payload,
+    resolve_inbox_targets,
+    validate_inbox_safety,
+)
+from app.automation.models import InboxNotification, Notification, OutboxEvent
 from app.automation.notifications import (
     DemoEmailSender,
     EmailDispatchResult,
@@ -30,7 +40,18 @@ from app.automation.publisher import (
     set_event_publisher,
 )
 from app.automation.repository import NotificationRepository, OutboxRepository
-from app.automation.schemas import EventEnvelope, EventType
+from app.automation.schemas import (
+    EventEnvelope,
+    EventType,
+    InboxEventMappingRule,
+    InboxListResponse,
+    InboxMarkAllReadResponse,
+    InboxMarkReadResponse,
+    InboxNotificationDTO,
+    InboxNotificationKind,
+    InboxOpenLinkResponse,
+    InboxUnreadCountResponse,
+)
 from app.automation.security import (
     DEFAULT_TIMESTAMP_TOLERANCE_SECONDS,
     DEFAULT_WEBHOOK_SECRET,
@@ -63,6 +84,23 @@ __all__ = [
     "IdempotencyConflictError",
     "OutboxEvent",
     "Notification",
+    "InboxNotification",
+    "InboxNotificationKind",
+    "InboxNotificationDTO",
+    "InboxListResponse",
+    "InboxUnreadCountResponse",
+    "InboxMarkReadResponse",
+    "InboxMarkAllReadResponse",
+    "InboxOpenLinkResponse",
+    "InboxEventMappingRule",
+    "EVENT_INBOX_MAPPING_RULES",
+    "InboxSecurityError",
+    "PreparedInboxNotification",
+    "build_inbox_notification_payload",
+    "validate_inbox_safety",
+    "resolve_inbox_targets",
+    "InboxRepository",
+    "InboxService",
     "NotificationKind",
     "NotificationDeliveryStatus",
     "NotificationEmail",

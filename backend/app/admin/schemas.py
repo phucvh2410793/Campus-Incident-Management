@@ -28,20 +28,25 @@ class UserCreate(BaseModel):
 
 
 class UserPatch(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
     is_active: bool | None = None
     role: Role | None = None
     department_id: UUID | None = None
+    password: str | None = Field(default=None, min_length=12, max_length=128, repr=False)
 
     @model_validator(mode="after")
     def must_change_something(self):
         if not self.model_fields_set:
             raise ValueError("At least one field is required")
-        if ("is_active" in self.model_fields_set and self.is_active is None) or (
-            "role" in self.model_fields_set and self.role is None
+        if (
+            ("is_active" in self.model_fields_set and self.is_active is None)
+            or ("role" in self.model_fields_set and self.role is None)
+            or ("display_name" in self.model_fields_set and self.display_name is None)
+            or ("password" in self.model_fields_set and self.password is None)
         ):
-            raise ValueError("is_active and role cannot be null")
+            raise ValueError("display_name, is_active, role, and password cannot be null")
         return self
 
 
@@ -67,11 +72,128 @@ class DepartmentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
 
 
+class DepartmentPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def must_change_something(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one field is required")
+        if ("name" in self.model_fields_set and self.name is None) or (
+            "is_active" in self.model_fields_set and self.is_active is None
+        ):
+            raise ValueError("name and is_active cannot be null")
+        return self
+
+
 class DepartmentSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
     name: str
+    is_active: bool = True
+
+
+LocationType = Literal["building", "area", "room"]
+
+
+class CategoryCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    code: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    default_department_id: UUID | None = None
+    sort_order: int = Field(default=0, ge=0, le=10000)
+
+
+class CategoryPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    default_department_id: UUID | None = None
+    is_active: bool | None = None
+    sort_order: int | None = Field(default=None, ge=0, le=10000)
+
+    @model_validator(mode="after")
+    def must_change_something(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one field is required")
+        if (
+            ("name" in self.model_fields_set and self.name is None)
+            or ("is_active" in self.model_fields_set and self.is_active is None)
+            or ("sort_order" in self.model_fields_set and self.sort_order is None)
+        ):
+            raise ValueError("name, is_active, and sort_order cannot be null")
+        return self
+
+
+class CategorySummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    code: str
+    name: str
+    description: str | None
+    default_department_id: UUID | None
+    is_active: bool
+    sort_order: int
+
+
+class LocationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    code: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+    name: str = Field(min_length=1, max_length=120)
+    location_type: LocationType
+    parent_id: UUID | None = None
+
+
+class LocationPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    parent_id: UUID | None = None
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def must_change_something(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one field is required")
+        if ("name" in self.model_fields_set and self.name is None) or (
+            "is_active" in self.model_fields_set and self.is_active is None
+        ):
+            raise ValueError("name and is_active cannot be null")
+        return self
+
+
+class LocationSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    code: str
+    name: str
+    location_type: LocationType
+    parent_id: UUID | None
+    is_active: bool
+
+
+class AdminAuditLogSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    actor_id: UUID
+    action: str
+    target_type: str
+    target_id: UUID
+    request_id: UUID
+    before: dict
+    after: dict
+    created_at: datetime
 
 
 class RuleDefinition(BaseModel):

@@ -14,6 +14,7 @@ from app.admin.models import IncidentCategory, Location
 from app.auth.policy import IncidentPolicy, Principal
 from app.automation.publisher import OutboxEventPublisher
 from app.automation.schemas import EventType
+from app.incidents.experience_models import InformationRequest
 from app.incidents.models import IdempotencyRecord, Incident
 from app.incidents.schemas import (
     LEGACY_CATEGORIES,
@@ -85,6 +86,10 @@ def list_incidents(
     triage_required: bool | None,
     overdue: bool | None,
     now: datetime,
+    handler_id: UUID | None = None,
+    reported_from: datetime | None = None,
+    reported_before: datetime | None = None,
+    queue: str | None = None,
 ) -> tuple[list[Incident], str | None]:
     query = select(Incident).where(visible_incidents(principal))
 
@@ -94,6 +99,7 @@ def list_incidents(
         (Incident.priority, priority),
         (Incident.department_id, department_id),
         (Incident.triage_required, triage_required),
+        (Incident.assigned_handler_id, handler_id),
     ):
         if value is not None:
             query = query.where(column == value)
@@ -101,6 +107,25 @@ def list_incidents(
     if overdue is not None:
         condition = overdue_condition(now)
         query = query.where(condition if overdue else ~condition)
+
+    if reported_from is not None:
+        query = query.where(Incident.reported_at >= reported_from)
+    if reported_before is not None:
+        query = query.where(Incident.reported_at < reported_before)
+    if queue == "unassigned":
+        query = query.where(
+            Incident.assigned_handler_id.is_(None), Incident.status.in_(("reported", "assigned"))
+        )
+    elif queue == "awaiting_information":
+        query = query.where(
+            Incident.status.not_in(("resolved", "closed")),
+            select(InformationRequest.id)
+            .where(
+                InformationRequest.incident_id == Incident.id,
+                InformationRequest.replied_at.is_(None),
+            )
+            .exists(),
+        )
 
     if cursor is not None:
         query = query.where(

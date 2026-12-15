@@ -115,3 +115,66 @@ class Notification(Base):
         server_default=sa.func.now(),
         onupdate=sa.func.now(),
     )
+
+
+class InboxNotification(Base):
+    """Personal web inbox notification record (N5-NC9 ownership).
+
+    Deduplicated per (event_id, recipient_user_id) so retries/replays never create
+    duplicate inbox items, and completely decoupled from email delivery status
+    (``notifications`` table).
+    """
+
+    __tablename__ = "inbox_notifications"
+    __table_args__ = (
+        sa.CheckConstraint(
+            "(NOT is_read AND read_at IS NULL) OR (is_read AND read_at IS NOT NULL)",
+            name="ck_inbox_notifications_read_consistency",
+        ),
+        sa.UniqueConstraint(
+            "event_id",
+            "recipient_user_id",
+            name="uq_inbox_notifications_event_recipient",
+        ),
+        sa.Index(
+            "ix_inbox_notifications_user_cursor",
+            "recipient_user_id",
+            "created_at",
+            "id",
+        ),
+        sa.Index(
+            "ix_inbox_notifications_user_unread",
+            "recipient_user_id",
+            "is_read",
+            "created_at",
+            "id",
+        ),
+        sa.Index("ix_inbox_notifications_incident_id", "incident_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid.uuid4)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, nullable=False)
+    event_type: Mapped[str] = mapped_column(sa.String(64), nullable=False)
+    kind: Mapped[str] = mapped_column(sa.String(64), nullable=False)
+    incident_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, nullable=False)
+    recipient_user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    recipient_role: Mapped[str] = mapped_column(sa.String(32), nullable=False)
+    title: Mapped[str] = mapped_column(sa.String(200), nullable=False)
+    summary: Mapped[str] = mapped_column(sa.String(500), nullable=False)
+    deep_link: Mapped[str] = mapped_column(sa.String(255), nullable=False)
+    is_read: Mapped[bool] = mapped_column(
+        sa.Boolean, nullable=False, default=False, server_default=sa.false()
+    )
+    read_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True),
+        nullable=False,
+        server_default=sa.func.now(),
+        onupdate=sa.func.now(),
+    )
