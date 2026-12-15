@@ -2,6 +2,8 @@
 
 Use the [API contract](api-contract.md) for request/response. All paths below have the `/api/v1` prefix.
 
+The [lifecycle runbook](runbooks/workflow-lifecycle.md) shows the sequence from assignment to close and reopen. The W12 regression uses the real create endpoint to check rule result, priority, department and acknowledgment deadline, then exercises transitions, visibility and version conflicts against PostgreSQL.
+
 ## Operations and permissions
 
 | Operation | State | Permission | Data / result |

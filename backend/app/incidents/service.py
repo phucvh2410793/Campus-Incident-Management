@@ -10,11 +10,18 @@ from uuid import UUID
 from sqlalchemy import and_, select, text, tuple_, update
 from sqlalchemy.orm import Session
 
+from app.admin.models import IncidentCategory, Location
 from app.auth.policy import IncidentPolicy, Principal
 from app.automation.publisher import OutboxEventPublisher
 from app.automation.schemas import EventType
+from app.incidents.experience_models import InformationRequest
 from app.incidents.models import IdempotencyRecord, Incident
-from app.incidents.schemas import IncidentCreateRequest, ManualTriageRequest
+from app.incidents.schemas import (
+    LEGACY_CATEGORIES,
+    GeneralReportCreate,
+    ManualTriageRequest,
+    ReportCreateRequest,
+)
 from app.models import Department
 from app.rules.engine import MANUAL_QUEUE, evaluate_incident, evaluate_rule_version
 from app.rules.models import RuleEvaluation, RuleVersion
@@ -79,6 +86,10 @@ def list_incidents(
     triage_required: bool | None,
     overdue: bool | None,
     now: datetime,
+    handler_id: UUID | None = None,
+    reported_from: datetime | None = None,
+    reported_before: datetime | None = None,
+    queue: str | None = None,
 ) -> tuple[list[Incident], str | None]:
     query = select(Incident).where(visible_incidents(principal))
 
@@ -88,6 +99,7 @@ def list_incidents(
         (Incident.priority, priority),
         (Incident.department_id, department_id),
         (Incident.triage_required, triage_required),
+        (Incident.assigned_handler_id, handler_id),
     ):
         if value is not None:
             query = query.where(column == value)
@@ -95,6 +107,25 @@ def list_incidents(
     if overdue is not None:
         condition = overdue_condition(now)
         query = query.where(condition if overdue else ~condition)
+
+    if reported_from is not None:
+        query = query.where(Incident.reported_at >= reported_from)
+    if reported_before is not None:
+        query = query.where(Incident.reported_at < reported_before)
+    if queue == "unassigned":
+        query = query.where(
+            Incident.assigned_handler_id.is_(None), Incident.status.in_(("reported", "assigned"))
+        )
+    elif queue == "awaiting_information":
+        query = query.where(
+            Incident.status.not_in(("resolved", "closed")),
+            select(InformationRequest.id)
+            .where(
+                InformationRequest.incident_id == Incident.id,
+                InformationRequest.replied_at.is_(None),
+            )
+            .exists(),
+        )
 
     if cursor is not None:
         query = query.where(
@@ -118,7 +149,7 @@ def create_incident(
     db: Session,
     reporter_id: UUID,
     key: UUID,
-    payload: IncidentCreateRequest,
+    payload: ReportCreateRequest,
     request_id: UUID,
 ) -> tuple[Incident, bool]:
     body = payload.model_dump(mode="json")
@@ -153,9 +184,36 @@ def create_incident(
             db.delete(record)
             db.flush()
 
-        # Evaluate the incident exactly once.
-        answers = payload.answers.model_dump(mode="json")
-        result = evaluate_incident(payload.category, answers)
+        general = isinstance(payload, GeneralReportCreate)
+        category_id = payload.category_id if general else payload.category
+        category = db.scalar(
+            select(IncidentCategory)
+            .where(IncidentCategory.code == category_id)
+            .with_for_update(read=True)
+        )
+        if category is None or not category.is_active:
+            raise WorkflowViolation("invalid_category", 422)
+        location_status = None
+        location_id = None
+        if general:
+            if category_id in LEGACY_CATEGORIES:
+                raise WorkflowViolation("invalid_category", 422)
+            location_status, location_id = payload.location_status, payload.location_id
+            if location_id is not None:
+                location = db.scalar(
+                    select(Location).where(Location.code == location_id).with_for_update(read=True)
+                )
+                if location is None or not location.is_active:
+                    raise WorkflowViolation("invalid_location", 422)
+                building = location.name
+            else:
+                building = "Chưa rõ" if location_status == "unknown" else "Không áp dụng"
+            answers = payload.answers
+        else:
+            building = payload.building
+            answers = payload.answers.model_dump(mode="json")
+
+        result = evaluate_incident(category_id, answers)
 
         # Find the stored rule version.
         rule_version = db.scalar(
@@ -180,10 +238,13 @@ def create_incident(
         evaluation_data = result.model_dump(mode="json")
         incident = Incident(
             reporter_id=reporter_id,
-            category=payload.category,
+            category=category_id,
+            category_label=category.name,
+            location_status=location_status,
+            location_id=location_id,
             title=payload.title,
             description=payload.description,
-            building=payload.building,
+            building=building,
             location_detail=payload.location_detail,
             observed_at=(
                 datetime.fromisoformat(payload.observed_at.replace("Z", "+00:00"))

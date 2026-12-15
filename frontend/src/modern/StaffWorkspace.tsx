@@ -28,6 +28,8 @@ import type {
 } from '../types/incident.ts'
 import { demoClient } from '../api/demo-client.ts'
 import { departmentName, handlerName, realDepartmentId, staffApiAdapter, type AdapterMode } from '../api/staff-api-adapter.ts'
+import type { ReporterFeedbackState } from '../api/reporter-experience-adapter.ts'
+import type { StaffQueueParams } from '../api/staff-api-adapter.ts'
 import type { CatalogCategory, CatalogDepartment } from '../api/admin-catalog-adapter.ts'
 import { DEPARTMENTS } from '../mocks/mock-users.ts'
 import { mockN7StaffRoleApi } from '../mocks/n7-role-mock-api.ts'
@@ -63,6 +65,10 @@ export function StaffWorkspace({
   const [status, setStatus] = useState<Status | 'all'>('all')
   const [categoryFilter, setCategoryFilter] = useState<string>('all')
   const [priorityFilter, setPriorityFilter] = useState<'all' | 'p1' | 'p2' | 'p3'>('all')
+  const [handlerFilter, setHandlerFilter] = useState('')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [queueHandlers, setQueueHandlers] = useState<Array<{ id: string; display_name: string }>>([])
   const [scopeFilter, setScopeFilter] = useState<string>('all')
   const [catalogCategories, setCatalogCategories] = useState<CatalogCategory[]>([])
   const [catalogDepartments, setCatalogDepartments] = useState<CatalogDepartment[]>([])
@@ -90,6 +96,9 @@ export function StaffWorkspace({
     setCategoryFilter('all')
     setPriorityFilter('all')
     setScopeFilter('all')
+    setHandlerFilter('')
+    setDateFrom('')
+    setDateTo('')
     setLoading(true)
     setRevision((value) => value + 1)
   }
@@ -112,19 +121,20 @@ export function StaffWorkspace({
 
   useEffect(() => {
     let active = true
-    const apiFilters: {
-      status?: Status
-      priority?: 'p1' | 'p2' | 'p3'
-      category?: string
-      department_id?: string
-      triage_required?: boolean
-    } = {}
+    const apiFilters: StaffQueueParams = {}
     if (page === 'queue') {
+      if (handlerFilter) apiFilters.handler_id = handlerFilter
+      if (dateFrom) apiFilters.reported_from = dateFrom
+      if (dateTo) apiFilters.reported_to = dateTo
       if (status !== 'all') apiFilters.status = status
       if (categoryFilter !== 'all') apiFilters.category = categoryFilter
       if (priorityFilter !== 'all') apiFilters.priority = priorityFilter
       if (scopeFilter === 'triage') {
         apiFilters.triage_required = true
+      } else if (scopeFilter === 'overdue') {
+        apiFilters.sla_state = 'overdue'
+      } else if (scopeFilter === 'unassigned' || scopeFilter === 'awaiting_information') {
+        apiFilters.queue = scopeFilter
       } else if (scopeFilter !== 'all' && user.role === 'administrator') {
         apiFilters.department_id = scopeFilter
       }
@@ -146,7 +156,17 @@ export function StaffWorkspace({
     return () => {
       active = false
     }
-  }, [revision, user.id, user.role, adapterMode, page, status, categoryFilter, priorityFilter, scopeFilter])
+  }, [revision, user.id, user.role, adapterMode, page, status, categoryFilter, priorityFilter, scopeFilter, handlerFilter, dateFrom, dateTo])
+
+  useEffect(() => {
+    let active = true
+    const departmentIds = user.role === 'administrator'
+      ? catalogDepartments.map(item => item.id) : user.department_id ? [user.department_id] : []
+    Promise.all(departmentIds.map(id => staffApiAdapter.getAssignableHandlers(id)))
+      .then(results => { if (active) setQueueHandlers(results.flat()) })
+      .catch(() => { if (active) setQueueHandlers([]) })
+    return () => { active = false }
+  }, [catalogDepartments, user.role, user.department_id, adapterMode])
 
   const active = items.filter((item) => !['resolved', 'closed'].includes(item.status))
   const urgent = active.filter(
@@ -369,6 +389,9 @@ export function StaffWorkspace({
                 {user.role === 'administrator' ? 'Tất cả bộ phận' : 'Phạm vi bộ phận của tôi'}
               </option>
               <option value="triage">Hàng đợi chung (Chờ phân loại)</option>
+              <option value="awaiting_information">Chờ người báo bổ sung</option>
+              <option value="overdue">Quá hạn tiếp nhận</option>
+              <option value="unassigned">Chưa giao nhân viên</option>
               {user.role === 'administrator' &&
                 catalogDepartments.map((dept) => (
                   <option key={dept.id} value={dept.id}>
@@ -376,6 +399,12 @@ export function StaffWorkspace({
                   </option>
                 ))}
             </select>
+            <select aria-label="Lọc theo người xử lý" value={handlerFilter} onChange={event => { setLoading(true); setHandlerFilter(event.target.value) }}>
+              <option value="">Tất cả người xử lý</option>
+              {queueHandlers.map(item => <option key={item.id} value={item.id}>{item.display_name}</option>)}
+            </select>
+            <label>Từ ngày (UTC) <input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => { setLoading(true); setDateFrom(event.target.value) }} /></label>
+            <label>Đến ngày (UTC) <input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { setLoading(true); setDateTo(event.target.value) }} /></label>
           </div>
           {visible.length ? (
             <div className="m-incident-list">
@@ -438,6 +467,8 @@ function StaffDetail({
   onClose: () => void
   onChanged: () => void
 }) {
+  const [feedback, setFeedback] = useState<ReporterFeedbackState | null>(null)
+  const [informationPrompt, setInformationPrompt] = useState('')
   const [detail, setDetail] = useState<IncidentResponse | null>(null)
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [comments, setComments] = useState<Comment[]>([])
@@ -498,13 +529,15 @@ function StaffDetail({
       demoClient.getIncidentHistory(item.id),
       demoClient.getIncidentComments(item.id),
       demoClient.getIncidentAttachments(item.id),
+      demoClient.getReporterFeedback(item.id),
     ])
-      .then(([d, h, c, a]) => {
+      .then(([d, h, c, a, f]) => {
         if (active) {
           setDetail(d)
           setHistory(h)
           setComments(c)
           setAttachments(a)
+          setFeedback(f)
           setError('')
         }
       })
@@ -868,6 +901,30 @@ function StaffDetail({
                 cố.
               </p>
 
+              {feedback?.info_requests.map(request => (
+                <div className="m-timeline" key={request.id}>
+                  <strong>{request.prompt}</strong>
+                  <p>{request.reply_text || 'Đang chờ người báo trả lời'}</p>
+                </div>
+              ))}
+              {feedback && feedback.resolution_confirmation.status !== 'pending' && (
+                <div className="m-timeline">
+                  <strong>{feedback.resolution_confirmation.status === 'confirmed' ? 'Người báo đã xác nhận' : 'Người báo chưa đồng ý'}</strong>
+                  {feedback.resolution_confirmation.note && <p>{feedback.resolution_confirmation.note}</p>}
+                </div>
+              )}
+              {detail && !['resolved', 'closed'].includes(detail.status) &&
+                (manager || detail.assigned_handler_id === user.id) && (
+                  <div className="m-field">
+                    <label htmlFor="information-prompt">Yêu cầu người báo bổ sung thông tin</label>
+                    <textarea id="information-prompt" value={informationPrompt} maxLength={1000} onChange={event => setInformationPrompt(event.target.value)} />
+                    <button className="m-button secondary" disabled={busy || informationPrompt.trim().length < 3} onClick={() => run(async () => {
+                      await demoClient.requestIncidentInformation(detail.id, informationPrompt.trim(), detail.version)
+                      setInformationPrompt('')
+                      setRevision(value => value + 1)
+                    })}>Gửi yêu cầu</button>
+                  </div>
+                )}
               <div className="m-action-list">
                 {permissions?.canAcknowledge && detail.status === 'assigned' && (
                   <ActionChoice

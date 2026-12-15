@@ -22,6 +22,7 @@ export interface CreateIncidentInput {
   title: string
   description: string
   building: string
+  location_status?: 'known' | 'unknown' | 'not_applicable'
   location_detail?: string | null
   observed_at?: string | null
   answers: FormAnswers
@@ -74,7 +75,7 @@ class N6ContractMockApi {
     if (!input.description || input.description.trim().length < 20 || input.description.trim().length > 2000) {
       validationErrors.push({ field: 'description', reason: 'Mô tả phải từ 20 đến 2000 ký tự.' })
     }
-    if (!input.building || input.building.trim().length < 1 || input.building.trim().length > 120) {
+    if ((!input.location_status || input.location_status === 'known') && (!input.building.trim() || input.building.trim().length > 120)) {
       validationErrors.push({ field: 'building', reason: 'Tòa nhà là trường bắt buộc (1 - 120 ký tự).' })
     }
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey || '')) {
@@ -146,7 +147,7 @@ class N6ContractMockApi {
       category: input.category,
       title: input.title.trim(),
       description: input.description.trim(),
-      building: input.building.trim(),
+      building: input.building.trim() || (input.location_status === 'not_applicable' ? 'Không áp dụng' : 'Chưa rõ'),
       location_detail: input.location_detail ? input.location_detail.trim() : null,
       observed_at: input.observed_at ?? null,
       answers: input.answers,
