@@ -63,6 +63,10 @@ export interface StaffQueueParams {
   search?: string
   sla_state?: 'safe' | 'warning' | 'overdue' | 'met' | 'unassigned'
   triage_required?: boolean
+  handler_id?: string
+  reported_from?: string
+  reported_to?: string
+  queue?: 'awaiting_information' | 'unassigned'
   tab?: string
   cursor?: string
   limit?: number
@@ -263,10 +267,14 @@ class StaffApiAdapter {
       if (params.limit) query.set('limit', String(params.limit))
       if (params.cursor) query.set('cursor', params.cursor)
       if (params.status) query.set('status', params.status)
-      if (params.category) query.set('category', params.category)
+      if (params.category) query.set(['water_leak', 'electrical_hazard', 'phishing'].includes(params.category) ? 'category' : 'category_id', params.category)
       if (params.priority) query.set('priority', params.priority)
       if (params.department_id) query.set('department_id', realDepartmentId(params.department_id))
       if (params.triage_required !== undefined) query.set('triage_required', String(params.triage_required))
+      if (params.handler_id) query.set('handler_id', params.handler_id)
+      if (params.reported_from) query.set('reported_from', params.reported_from)
+      if (params.reported_to) query.set('reported_to', params.reported_to)
+      if (params.queue) query.set('queue', params.queue)
       if (params.sla_state === 'overdue') query.set('overdue', 'true')
 
       const res = await fetch(`${this.baseUrl}/incidents?${query.toString()}`, {
@@ -299,18 +307,17 @@ class StaffApiAdapter {
    */
   async getAllStaffIncidents(
     actor: UserSummary,
-    filters: {
-      status?: Status
-      priority?: Priority
-      category?: string
-      department_id?: string
-      triage_required?: boolean
-      search?: string
-    } = {}
+    filters: StaffQueueParams = {}
   ): Promise<IncidentResponse[]> {
     if (this.mode === 'real') {
-      const res = await this.getStaffQueue(actor, { ...filters, limit: 100 })
-      return res.items
+      const items: IncidentResponse[] = []
+      let cursor: string | undefined
+      do {
+        const page = await this.getStaffQueue(actor, { ...filters, cursor, limit: 100 })
+        items.push(...page.items)
+        cursor = page.next_cursor || undefined
+      } while (cursor)
+      return items
     }
     const items = await mockN7StaffRoleApi.getStaffQueue(actor, filters)
     return items.filter((item) => {
@@ -318,6 +325,13 @@ class StaffApiAdapter {
       if (filters.triage_required !== undefined && item.triage_required !== filters.triage_required) {
         return false
       }
+      if (filters.handler_id && item.assigned_handler_id !== filters.handler_id) return false
+      const day = item.reported_at.slice(0, 10)
+      if (filters.reported_from && day < filters.reported_from) return false
+      if (filters.reported_to && day > filters.reported_to) return false
+      if (filters.queue === 'unassigned' && (item.assigned_handler_id || !['reported', 'assigned'].includes(item.status))) return false
+      if (filters.queue === 'awaiting_information') return false
+      if (filters.sla_state === 'overdue' && (!item.acknowledgment_deadline_at || item.acknowledged_at || new Date(item.acknowledgment_deadline_at).getTime() >= Date.now())) return false
       return true
     })
   }

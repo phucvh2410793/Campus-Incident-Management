@@ -249,7 +249,7 @@ try {
   assert.ok(real409)
   assert.ok(seenUrls.some((u) => u.includes('POST /api/v1/admin/categories')))
   assert.ok(seenUrls.some((u) => u.includes('GET /api/v1/catalog/categories')))
-  assert.ok(seenUrls.some((u) => u.includes('category=library_noise') && u.includes('triage_required=true')))
+  assert.ok(seenUrls.some((u) => u.includes('category_id=library_noise') && u.includes('triage_required=true')))
   console.log('✓ Real HTTP Adapter gọi đúng endpoint N1/N2/N3 và bắt chuẩn lỗi 409 dependency')
 } finally {
   globalThis.fetch = originalFetch
