@@ -201,6 +201,9 @@ KIND_PRIORITY: dict[InboxNotificationKind, int] = {
     InboxNotificationKind.INCIDENT_SUPPLEMENTED: 30,
     InboxNotificationKind.PUBLIC_COMMENT_ADDED: 20,
     InboxNotificationKind.INTERNAL_NOTE_ADDED: 10,
+    InboxNotificationKind.INFORMATION_REQUESTED: 25,
+    InboxNotificationKind.INFORMATION_REPLIED: 25,
+    InboxNotificationKind.RESOLUTION_FEEDBACK: 25,
 }
 
 
@@ -364,6 +367,12 @@ def build_inbox_notification_payload(
     elif kind == InboxNotificationKind.INTERNAL_NOTE_ADDED:
         title = f"[CIM] Cập nhật xử lý sự cố #{short_id}"
         summary = f"Sự cố #{short_id} có cập nhật trao đổi mới từ nhân viên xử lý."
+    elif kind == InboxNotificationKind.INFORMATION_REQUESTED:
+        title, summary = "Yêu cầu bổ sung thông tin", "Mở báo cáo để xem và trả lời yêu cầu."
+    elif kind == InboxNotificationKind.INFORMATION_REPLIED:
+        title, summary = "Người báo đã trả lời", "Mở hồ sơ để xem thông tin được bổ sung."
+    elif kind == InboxNotificationKind.RESOLUTION_FEEDBACK:
+        title, summary = "Phản hồi về kết quả xử lý", "Mở hồ sơ để xem phản hồi của người báo."
     elif kind == InboxNotificationKind.INCIDENT_SUPPLEMENTED:
         title = f"[CIM] Bổ sung thông tin sự cố #{short_id}"
         summary = f"Người báo cáo vừa bổ sung thông tin mới cho sự cố #{short_id}."
@@ -524,9 +533,24 @@ def resolve_inbox_targets(
             for mgr in managers:
                 candidates.append((mgr, InboxNotificationKind.INCIDENT_SUPPLEMENTED, mgr.role))
 
+    elif ev_type == EventType.INFORMATION_REQUESTED:
+        if reporter is not None:
+            candidates.append((reporter, InboxNotificationKind.INFORMATION_REQUESTED, "reporter"))
+
+    elif ev_type in {EventType.INFORMATION_REPLIED, EventType.RESOLUTION_FEEDBACK}:
+        kind = (
+            InboxNotificationKind.INFORMATION_REPLIED
+            if ev_type == EventType.INFORMATION_REPLIED
+            else InboxNotificationKind.RESOLUTION_FEEDBACK
+        )
+        for recipient in ([handler] if handler is not None else managers):
+            candidates.append((recipient, kind, recipient.role))
+
     # Dedupe by recipient_user_id, keeping highest-priority kind per (event_id, user)
     best_by_user: dict[uuid.UUID, tuple[User, InboxNotificationKind, str]] = {}
     for user, kind, effective_role in candidates:
+        if str(user.id) == extra.get("actor_id"):
+            continue
         existing = best_by_user.get(user.id)
         if existing is None or KIND_PRIORITY[kind] > KIND_PRIORITY[existing[1]]:
             best_by_user[user.id] = (user, kind, effective_role)
@@ -746,7 +770,7 @@ class InboxService:
         from app.incidents.models import Incident
 
         inspector = sa.inspect(self.session.connection())
-        if not inspector.has_table("inbox_notifications") or not inspector.has_table("incidents"):
+        if not inspector.has_table("incidents"):
             return []
 
         incident = self.session.get(Incident, outbox_event.incident_id)
@@ -772,6 +796,8 @@ class InboxService:
         metadata: dict[str, Any] | None = None,
         now: datetime | None = None,
     ) -> list[tuple[InboxNotification, bool]]:
+        if not sa.inspect(self.session.connection()).has_table("inbox_notifications"):
+            return []
         targets = resolve_inbox_targets(
             self.session,
             event_id=event_id,

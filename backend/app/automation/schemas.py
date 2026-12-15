@@ -15,6 +15,9 @@ class EventType(StrEnum):
     INCIDENT_PRIORITY_CHANGED = "incident.priority_changed"
     INCIDENT_COMMENTED = "incident.commented"
     INCIDENT_SUPPLEMENTED = "incident.supplemented"
+    INFORMATION_REQUESTED = "incident.information_requested"
+    INFORMATION_REPLIED = "incident.information_replied"
+    RESOLUTION_FEEDBACK = "incident.resolution_feedback"
     SLA_ESCALATED = "sla.escalated"
 
 
@@ -31,6 +34,9 @@ class InboxNotificationKind(StrEnum):
     PUBLIC_COMMENT_ADDED = "public_comment_added"
     INTERNAL_NOTE_ADDED = "internal_note_added"
     INCIDENT_SUPPLEMENTED = "incident_supplemented"
+    INFORMATION_REQUESTED = "information_requested"
+    INFORMATION_REPLIED = "information_replied"
+    RESOLUTION_FEEDBACK = "resolution_feedback"
 
 
 class EventEnvelope(BaseModel):

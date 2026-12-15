@@ -117,6 +117,16 @@ def add_supplement(
                 )
             )
             db.flush()
+            from app.automation.inbox import InboxService
+            from app.automation.schemas import EventType
+
+            InboxService(db).materialize_for_incident(
+                event_id=supplement.id,
+                event_type=EventType.INCIDENT_SUPPLEMENTED,
+                incident=incident,
+                occurred_at=supplement.created_at,
+                metadata={"actor_id": principal.user_id},
+            )
         db.commit()
     except Exception:
         db.rollback()

@@ -1,7 +1,7 @@
 """Add personal web inbox notifications table (N5-NC9).
 
 Revision ID: n5_nc9_personal_inbox
-Revises: n3w12_event_snapshot
+Revises: n2nc9_general_reports
 Create Date: 2026-12-07
 """
 
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "n5_nc9_personal_inbox"
-down_revision = "n3w12_event_snapshot"
+down_revision = "n2nc9_general_reports"
 branch_labels = None
 depends_on = None
 
