@@ -72,7 +72,7 @@
           "authentication"
         ],
         "summary": "Refresh Session",
-        "description": "Restore session after browser refresh using the HttpOnly cookie or Bearer token and rotate token.",
+        "description": "Restore session after browser refresh using cookie or Bearer token and rotate token.",
         "operationId": "refresh_session_api_v1_auth_refresh_post",
         "responses": {
           "200": {
@@ -2047,6 +2047,412 @@
         ]
       }
     },
+    "/internal/inbox/dispatch": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "Dispatch Internal Inbox Endpoint",
+        "description": "POST /internal/inbox/dispatch - Materialize personal inbox notifications safely.\n\nResolves recipients and safe summaries strictly from database state; never trusts\ntitle/summary/deep_link/recipient from request body. Deduplicates by\n(event_id, recipient_user_id) and leaves email delivery independent.",
+        "operationId": "dispatch_internal_inbox_endpoint_internal_inbox_dispatch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InternalInboxDispatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalInboxDispatchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/internal/events/{event_id}/inbox": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "Materialize Event Inbox Endpoint",
+        "description": "POST /internal/events/{id}/inbox - Materialize inbox items for an outbox event.",
+        "operationId": "materialize_event_inbox_endpoint_internal_events__event_id__inbox_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Event Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalInboxDispatchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inbox": {
+      "get": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "List Personal Inbox",
+        "description": "GET /api/v1/inbox - List personal inbox notifications for the authenticated user.",
+        "operationId": "list_personal_inbox_api_v1_inbox_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "unread_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unread Only"
+            }
+          },
+          {
+            "name": "is_read",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Read"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/InboxNotificationKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inbox/unread-count": {
+      "get": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "Get Personal Inbox Unread Count",
+        "description": "GET /api/v1/inbox/unread-count - Return unread notification count for current user.",
+        "operationId": "get_personal_inbox_unread_count_api_v1_inbox_unread_count_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxUnreadCountResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inbox/read-all": {
+      "post": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "Mark All Inbox Read",
+        "description": "POST /api/v1/inbox/read-all - Mark all unread inbox items read without affecting email.",
+        "operationId": "mark_all_inbox_read_api_v1_inbox_read_all_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxMarkAllReadResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inbox/{notification_id}": {
+      "get": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "Get Personal Inbox Item",
+        "description": "GET /api/v1/inbox/{id} - Fetch one inbox notification owned by current user.",
+        "operationId": "get_personal_inbox_item_api_v1_inbox__notification_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "notification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Notification Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxNotificationDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inbox/{notification_id}/read": {
+      "post": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "Mark Inbox Item Read",
+        "description": "POST /api/v1/inbox/{id}/read - Mark an inbox notification read idempotently.",
+        "operationId": "mark_inbox_item_read_api_v1_inbox__notification_id__read_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "notification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Notification Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxMarkReadResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inbox/{notification_id}/open": {
+      "get": {
+        "tags": [
+          "inbox"
+        ],
+        "summary": "Open Personal Inbox Deep Link",
+        "description": "GET /api/v1/inbox/{id}/open - Re-verify IncidentPolicy before resolving deep link.",
+        "operationId": "open_personal_inbox_deep_link_api_v1_inbox__notification_id__open_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "notification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Notification Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxOpenLinkResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/automation/outbox": {
       "get": {
         "tags": [
@@ -2226,49 +2632,315 @@
           "content": {
             "application/json": {
               "schema": {
-                "$defs": {
-                  "ElectricalHazardAnswers": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "exposed_wire": {
-                        "enum": [
-                          "yes",
-                          "no",
-                          "unknown"
-                        ],
-                        "title": "Exposed Wire",
-                        "type": "string"
-                      },
-                      "smoke_or_sparks": {
-                        "enum": [
-                          "yes",
-                          "no",
-                          "unknown"
-                        ],
-                        "title": "Smoke Or Sparks",
-                        "type": "string"
-                      },
-                      "equipment": {
-                        "anyOf": [
-                          {
-                            "maxLength": 200,
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "title": {
+                            "maxLength": 120,
+                            "minLength": 5,
+                            "title": "Title",
                             "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "description": {
+                            "maxLength": 2000,
+                            "minLength": 20,
+                            "title": "Description",
+                            "type": "string"
+                          },
+                          "location_detail": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Location Detail"
+                          },
+                          "observed_at": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Observed At"
+                          },
+                          "building": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "title": "Building",
+                            "type": "string"
+                          },
+                          "category": {
+                            "const": "water_leak",
+                            "title": "Category",
+                            "type": "string"
+                          },
+                          "answers": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "leak_amount": {
+                                "enum": [
+                                  "small",
+                                  "large",
+                                  "unknown"
+                                ],
+                                "title": "Leak Amount",
+                                "type": "string"
+                              },
+                              "near_electricity": {
+                                "enum": [
+                                  "yes",
+                                  "no",
+                                  "unknown"
+                                ],
+                                "title": "Near Electricity",
+                                "type": "string"
+                              },
+                              "slip_risk": {
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "title": "Slip Risk"
+                              }
+                            },
+                            "required": [
+                              "leak_amount",
+                              "near_electricity"
+                            ],
+                            "title": "WaterLeakAnswers",
+                            "type": "object"
                           }
+                        },
+                        "required": [
+                          "title",
+                          "description",
+                          "building",
+                          "category",
+                          "answers"
                         ],
-                        "title": "Equipment"
+                        "title": "WaterLeakIncidentCreate",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "title": {
+                            "maxLength": 120,
+                            "minLength": 5,
+                            "title": "Title",
+                            "type": "string"
+                          },
+                          "description": {
+                            "maxLength": 2000,
+                            "minLength": 20,
+                            "title": "Description",
+                            "type": "string"
+                          },
+                          "location_detail": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Location Detail"
+                          },
+                          "observed_at": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Observed At"
+                          },
+                          "building": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "title": "Building",
+                            "type": "string"
+                          },
+                          "category": {
+                            "const": "electrical_hazard",
+                            "title": "Category",
+                            "type": "string"
+                          },
+                          "answers": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "exposed_wire": {
+                                "enum": [
+                                  "yes",
+                                  "no",
+                                  "unknown"
+                                ],
+                                "title": "Exposed Wire",
+                                "type": "string"
+                              },
+                              "smoke_or_sparks": {
+                                "enum": [
+                                  "yes",
+                                  "no",
+                                  "unknown"
+                                ],
+                                "title": "Smoke Or Sparks",
+                                "type": "string"
+                              },
+                              "equipment": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 200,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "title": "Equipment"
+                              }
+                            },
+                            "required": [
+                              "exposed_wire",
+                              "smoke_or_sparks"
+                            ],
+                            "title": "ElectricalHazardAnswers",
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "description",
+                          "building",
+                          "category",
+                          "answers"
+                        ],
+                        "title": "ElectricalHazardIncidentCreate",
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "title": {
+                            "maxLength": 120,
+                            "minLength": 5,
+                            "title": "Title",
+                            "type": "string"
+                          },
+                          "description": {
+                            "maxLength": 2000,
+                            "minLength": 20,
+                            "title": "Description",
+                            "type": "string"
+                          },
+                          "location_detail": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Location Detail"
+                          },
+                          "observed_at": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "title": "Observed At"
+                          },
+                          "building": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "title": "Building",
+                            "type": "string"
+                          },
+                          "category": {
+                            "const": "phishing",
+                            "title": "Category",
+                            "type": "string"
+                          },
+                          "answers": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "interaction": {
+                                "enum": [
+                                  "none",
+                                  "clicked_link",
+                                  "entered_information",
+                                  "unknown"
+                                ],
+                                "title": "Interaction",
+                                "type": "string"
+                              },
+                              "channel": {
+                                "enum": [
+                                  "email",
+                                  "message",
+                                  "other"
+                                ],
+                                "title": "Channel",
+                                "type": "string"
+                              },
+                              "sender_text": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 254,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "title": "Sender Text"
+                              }
+                            },
+                            "required": [
+                              "interaction",
+                              "channel"
+                            ],
+                            "title": "PhishingAnswers",
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "description",
+                          "building",
+                          "category",
+                          "answers"
+                        ],
+                        "title": "PhishingIncidentCreate",
+                        "type": "object"
                       }
-                    },
-                    "required": [
-                      "exposed_wire",
-                      "smoke_or_sparks"
-                    ],
-                    "title": "ElectricalHazardAnswers",
-                    "type": "object"
+                    ]
                   },
-                  "ElectricalHazardIncidentCreate": {
+                  {
                     "additionalProperties": false,
                     "properties": {
                       "title": {
@@ -2281,12 +2953,6 @@
                         "maxLength": 2000,
                         "minLength": 20,
                         "title": "Description",
-                        "type": "string"
-                      },
-                      "building": {
-                        "maxLength": 120,
-                        "minLength": 1,
-                        "title": "Building",
                         "type": "string"
                       },
                       "location_detail": {
@@ -2312,251 +2978,71 @@
                         ],
                         "title": "Observed At"
                       },
-                      "category": {
-                        "const": "electrical_hazard",
-                        "title": "Category",
-                        "type": "string"
-                      },
-                      "answers": {
-                        "$ref": "#/$defs/ElectricalHazardAnswers"
-                      }
-                    },
-                    "required": [
-                      "title",
-                      "description",
-                      "building",
-                      "category",
-                      "answers"
-                    ],
-                    "title": "ElectricalHazardIncidentCreate",
-                    "type": "object"
-                  },
-                  "PhishingAnswers": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "interaction": {
-                        "enum": [
-                          "none",
-                          "clicked_link",
-                          "entered_information",
-                          "unknown"
-                        ],
-                        "title": "Interaction",
-                        "type": "string"
-                      },
-                      "channel": {
-                        "enum": [
-                          "email",
-                          "message",
-                          "other"
-                        ],
-                        "title": "Channel",
-                        "type": "string"
-                      },
-                      "sender_text": {
-                        "anyOf": [
-                          {
-                            "maxLength": 254,
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "title": "Sender Text"
-                      }
-                    },
-                    "required": [
-                      "interaction",
-                      "channel"
-                    ],
-                    "title": "PhishingAnswers",
-                    "type": "object"
-                  },
-                  "PhishingIncidentCreate": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "title": {
-                        "maxLength": 120,
-                        "minLength": 5,
-                        "title": "Title",
-                        "type": "string"
-                      },
-                      "description": {
-                        "maxLength": 2000,
-                        "minLength": 20,
-                        "title": "Description",
-                        "type": "string"
-                      },
-                      "building": {
-                        "maxLength": 120,
+                      "category_id": {
+                        "maxLength": 64,
                         "minLength": 1,
-                        "title": "Building",
+                        "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                        "title": "Category Id",
                         "type": "string"
                       },
-                      "location_detail": {
+                      "location_status": {
+                        "enum": [
+                          "known",
+                          "unknown",
+                          "not_applicable"
+                        ],
+                        "title": "Location Status",
+                        "type": "string"
+                      },
+                      "location_id": {
                         "anyOf": [
                           {
-                            "maxLength": 200,
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
                             "type": "string"
                           },
                           {
                             "type": "null"
                           }
                         ],
-                        "title": "Location Detail"
-                      },
-                      "observed_at": {
-                        "anyOf": [
-                          {
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "title": "Observed At"
-                      },
-                      "category": {
-                        "const": "phishing",
-                        "title": "Category",
-                        "type": "string"
+                        "title": "Location Id"
                       },
                       "answers": {
-                        "$ref": "#/$defs/PhishingAnswers"
+                        "maxProperties": 20,
+                        "patternProperties": {
+                          "^[a-z0-9_]+$": {
+                            "anyOf": [
+                              {
+                                "maxLength": 500,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "propertyNames": {
+                          "maxLength": 32,
+                          "minLength": 1
+                        },
+                        "title": "Answers",
+                        "type": "object"
                       }
                     },
                     "required": [
                       "title",
                       "description",
-                      "building",
-                      "category",
-                      "answers"
+                      "category_id",
+                      "location_status"
                     ],
-                    "title": "PhishingIncidentCreate",
+                    "title": "GeneralReportCreate",
                     "type": "object"
-                  },
-                  "WaterLeakAnswers": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "leak_amount": {
-                        "enum": [
-                          "small",
-                          "large",
-                          "unknown"
-                        ],
-                        "title": "Leak Amount",
-                        "type": "string"
-                      },
-                      "near_electricity": {
-                        "enum": [
-                          "yes",
-                          "no",
-                          "unknown"
-                        ],
-                        "title": "Near Electricity",
-                        "type": "string"
-                      },
-                      "slip_risk": {
-                        "anyOf": [
-                          {
-                            "type": "boolean"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "title": "Slip Risk"
-                      }
-                    },
-                    "required": [
-                      "leak_amount",
-                      "near_electricity"
-                    ],
-                    "title": "WaterLeakAnswers",
-                    "type": "object"
-                  },
-                  "WaterLeakIncidentCreate": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "title": {
-                        "maxLength": 120,
-                        "minLength": 5,
-                        "title": "Title",
-                        "type": "string"
-                      },
-                      "description": {
-                        "maxLength": 2000,
-                        "minLength": 20,
-                        "title": "Description",
-                        "type": "string"
-                      },
-                      "building": {
-                        "maxLength": 120,
-                        "minLength": 1,
-                        "title": "Building",
-                        "type": "string"
-                      },
-                      "location_detail": {
-                        "anyOf": [
-                          {
-                            "maxLength": 200,
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "title": "Location Detail"
-                      },
-                      "observed_at": {
-                        "anyOf": [
-                          {
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "title": "Observed At"
-                      },
-                      "category": {
-                        "const": "water_leak",
-                        "title": "Category",
-                        "type": "string"
-                      },
-                      "answers": {
-                        "$ref": "#/$defs/WaterLeakAnswers"
-                      }
-                    },
-                    "required": [
-                      "title",
-                      "description",
-                      "building",
-                      "category",
-                      "answers"
-                    ],
-                    "title": "WaterLeakIncidentCreate",
-                    "type": "object"
-                  }
-                },
-                "discriminator": {
-                  "mapping": {
-                    "electrical_hazard": "#/$defs/ElectricalHazardIncidentCreate",
-                    "phishing": "#/$defs/PhishingIncidentCreate",
-                    "water_leak": "#/$defs/WaterLeakIncidentCreate"
-                  },
-                  "propertyName": "category"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/WaterLeakIncidentCreate"
-                  },
-                  {
-                    "$ref": "#/$defs/ElectricalHazardIncidentCreate"
-                  },
-                  {
-                    "$ref": "#/$defs/PhishingIncidentCreate"
                   }
                 ]
               }
@@ -2660,6 +3146,25 @@
             }
           },
           {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category Id"
+            }
+          },
+          {
             "name": "priority",
             "in": "query",
             "required": false,
@@ -2728,6 +3233,77 @@
               ],
               "title": "Overdue"
             }
+          },
+          {
+            "name": "handler_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Handler Id"
+            }
+          },
+          {
+            "name": "reported_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reported From"
+            }
+          },
+          {
+            "name": "reported_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reported To"
+            }
+          },
+          {
+            "name": "queue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "awaiting_information",
+                    "unassigned"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Queue"
+            }
           }
         ],
         "responses": {
@@ -2752,6 +3328,32 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/incidents/catalog": {
+      "get": {
+        "tags": [
+          "incidents"
+        ],
+        "summary": "Get Report Catalog",
+        "operationId": "get_report_catalog_api_v1_incidents_catalog_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCatalog"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/incidents/{incident_id}": {
@@ -2953,6 +3555,346 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/IncidentResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/drafts/current": {
+      "get": {
+        "tags": [
+          "reporter experience"
+        ],
+        "summary": "Get Draft",
+        "operationId": "get_draft_api_v1_incidents_drafts_current_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "reporter experience"
+        ],
+        "summary": "Put Draft",
+        "operationId": "put_draft_api_v1_incidents_drafts_current_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "reporter experience"
+        ],
+        "summary": "Delete Draft",
+        "operationId": "delete_draft_api_v1_incidents_drafts_current_delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "expected_version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Expected Version"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/{incident_id}/feedback": {
+      "get": {
+        "tags": [
+          "reporter experience"
+        ],
+        "summary": "Get Feedback",
+        "operationId": "get_feedback_api_v1_incidents__incident_id__feedback_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Incident Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/{incident_id}/info-requests": {
+      "post": {
+        "tags": [
+          "reporter experience"
+        ],
+        "summary": "Request Information",
+        "operationId": "request_information_api_v1_incidents__incident_id__info_requests_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Incident Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionedText"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfoView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/{incident_id}/info-requests/{request_id}/reply": {
+      "post": {
+        "tags": [
+          "reporter experience"
+        ],
+        "summary": "Reply Information",
+        "operationId": "reply_information_api_v1_incidents__incident_id__info_requests__request_id__reply_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Incident Id"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionedText"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfoView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/{incident_id}/resolution-confirmation": {
+      "post": {
+        "tags": [
+          "reporter experience"
+        ],
+        "summary": "Confirm Resolution",
+        "operationId": "confirm_resolution_api_v1_incidents__incident_id__resolution_confirmation_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Incident Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationView"
                 }
               }
             }
@@ -4192,6 +5134,27 @@
         ],
         "title": "Body_upload_attachment_api_v1_incidents__incident_id__attachments_post"
       },
+      "CatalogEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "CatalogEntry"
+      },
       "CategoryCreate": {
         "properties": {
           "code": {
@@ -4659,6 +5622,81 @@
         ],
         "title": "CompleteNotificationResponse"
       },
+      "ConfirmationInput": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "disagreed"
+            ],
+            "title": "Decision"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "decision"
+        ],
+        "title": "ConfirmationInput"
+      },
+      "ConfirmationView": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed",
+              "disagreed"
+            ],
+            "title": "Status",
+            "default": "pending"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "title": "ConfirmationView"
+      },
       "DeadLetterSummaryResponse": {
         "properties": {
           "failed_events_count": {
@@ -4987,6 +6025,131 @@
         ],
         "title": "DispositionRequest"
       },
+      "DraftPayload": {
+        "properties": {
+          "category": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Category"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Title"
+          },
+          "building": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Building"
+          },
+          "location_detail": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Location Detail"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Description"
+          },
+          "observed_at": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Observed At"
+          },
+          "answers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "maxProperties": 20,
+            "title": "Answers"
+          },
+          "location_status": {
+            "type": "string",
+            "enum": [
+              "known",
+              "unknown",
+              "not_applicable"
+            ],
+            "title": "Location Status",
+            "default": "unknown"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "category",
+          "title",
+          "building",
+          "location_detail",
+          "description",
+          "observed_at",
+          "answers"
+        ],
+        "title": "DraftPayload"
+      },
+      "DraftView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "owner_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Owner Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/DraftPayload"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "owner_id",
+          "version",
+          "updated_at",
+          "payload"
+        ],
+        "title": "DraftView"
+      },
+      "DraftWrite": {
+        "properties": {
+          "expected_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/DraftPayload"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "payload"
+        ],
+        "title": "DraftWrite"
+      },
       "ErrorEnvelope": {
         "properties": {
           "code": {
@@ -5200,6 +6363,23 @@
         "title": "EventMetadataResponse",
         "description": "Minimal metadata returned by GET /internal/events/{id}.\n\nStrictly excludes descriptions, internal notes, evidence and raw secrets."
       },
+      "EventType": {
+        "type": "string",
+        "enum": [
+          "incident.state_changed",
+          "incident.reported",
+          "incident.assigned",
+          "incident.priority_changed",
+          "incident.commented",
+          "incident.supplemented",
+          "incident.information_requested",
+          "incident.information_replied",
+          "incident.resolution_feedback",
+          "sla.escalated"
+        ],
+        "title": "EventType",
+        "description": "Event types supported by CIM event envelope (docs/api-contract.md section 6)."
+      },
       "FailedEventItem": {
         "properties": {
           "event_id": {
@@ -5265,6 +6445,32 @@
         ],
         "title": "FailedEventItem"
       },
+      "FeedbackView": {
+        "properties": {
+          "incident_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Incident Id"
+          },
+          "info_requests": {
+            "items": {
+              "$ref": "#/components/schemas/InfoView"
+            },
+            "type": "array",
+            "title": "Info Requests"
+          },
+          "resolution_confirmation": {
+            "$ref": "#/components/schemas/ConfirmationView"
+          }
+        },
+        "type": "object",
+        "required": [
+          "incident_id",
+          "info_requests",
+          "resolution_confirmation"
+        ],
+        "title": "FeedbackView"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -5277,6 +6483,261 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InboxListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InboxNotificationDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Unread Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "unread_count"
+        ],
+        "title": "InboxListResponse",
+        "description": "Paginated personal inbox response."
+      },
+      "InboxMarkAllReadResponse": {
+        "properties": {
+          "updated_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Updated Count"
+          },
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Unread Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "updated_count",
+          "unread_count"
+        ],
+        "title": "InboxMarkAllReadResponse",
+        "description": "Response when marking all unread inbox notifications as read."
+      },
+      "InboxMarkReadResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "is_read": {
+            "type": "boolean",
+            "title": "Is Read"
+          },
+          "read_at": {
+            "type": "string",
+            "title": "Read At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "is_read",
+          "read_at"
+        ],
+        "title": "InboxMarkReadResponse",
+        "description": "Response when marking a single inbox notification as read."
+      },
+      "InboxNotificationDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event Id"
+          },
+          "event_type": {
+            "type": "string",
+            "title": "Event Type"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InboxNotificationKind"
+          },
+          "incident_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Incident Id"
+          },
+          "recipient_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Recipient User Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Summary"
+          },
+          "deep_link": {
+            "type": "string",
+            "pattern": "^/(?:staff/)?incidents/[0-9a-fA-F-]{36}$",
+            "title": "Deep Link"
+          },
+          "is_read": {
+            "type": "boolean",
+            "title": "Is Read"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "event_id",
+          "event_type",
+          "kind",
+          "incident_id",
+          "recipient_user_id",
+          "title",
+          "summary",
+          "deep_link",
+          "is_read",
+          "occurred_at",
+          "created_at"
+        ],
+        "title": "InboxNotificationDTO",
+        "description": "Canonical personal web inbox notification DTO (N5-NC9).\n\nStrictly excludes raw incident descriptions, answers, evidence/attachments,\ninternal notes, secrets, and email delivery metadata."
+      },
+      "InboxNotificationKind": {
+        "type": "string",
+        "enum": [
+          "incident_reported",
+          "incident_assigned",
+          "p1_alert",
+          "public_state_updated",
+          "priority_changed",
+          "sla_escalated",
+          "triage_required",
+          "public_comment_added",
+          "internal_note_added",
+          "incident_supplemented",
+          "information_requested",
+          "information_replied",
+          "resolution_feedback"
+        ],
+        "title": "InboxNotificationKind",
+        "description": "Notification kinds surfaced in the personal web inbox (N5-NC9)."
+      },
+      "InboxOpenLinkResponse": {
+        "properties": {
+          "notification_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Notification Id"
+          },
+          "incident_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Incident Id"
+          },
+          "deep_link": {
+            "type": "string",
+            "pattern": "^/(?:staff/)?incidents/[0-9a-fA-F-]{36}$",
+            "title": "Deep Link"
+          },
+          "can_access": {
+            "type": "boolean",
+            "title": "Can Access"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "notification_id",
+          "incident_id",
+          "deep_link",
+          "can_access"
+        ],
+        "title": "InboxOpenLinkResponse",
+        "description": "Permission-checked deep-link resolution response."
+      },
+      "InboxUnreadCountResponse": {
+        "properties": {
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Unread Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "unread_count"
+        ],
+        "title": "InboxUnreadCountResponse",
+        "description": "Unread counter response for personal inbox."
       },
       "IncidentPage": {
         "properties": {
@@ -5320,6 +6781,55 @@
           "category": {
             "type": "string",
             "title": "Category"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Label"
+          },
+          "location_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "known",
+                  "unknown",
+                  "not_applicable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Status"
+          },
+          "location_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Id"
           },
           "title": {
             "type": "string",
@@ -5546,6 +7056,28 @@
             "type": "string",
             "title": "Category"
           },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Label"
+          },
           "title": {
             "type": "string",
             "title": "Title"
@@ -5619,6 +7151,197 @@
         ],
         "title": "IncidentSummary"
       },
+      "InfoView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "incident_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Incident Id"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "requested_by": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Requested By"
+          },
+          "requested_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By Name"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Requested At"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "answered"
+            ],
+            "title": "Status"
+          },
+          "reply_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply Text"
+          },
+          "replied_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replied At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "incident_id",
+          "prompt",
+          "requested_by",
+          "requested_at",
+          "status",
+          "reply_text",
+          "replied_at"
+        ],
+        "title": "InfoView"
+      },
+      "InternalInboxDispatchRequest": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event Id"
+          },
+          "event_type": {
+            "$ref": "#/components/schemas/EventType"
+          },
+          "incident_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Incident Id"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
+          "public_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public State"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "public",
+                  "internal"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
+          },
+          "author_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Role"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event_id",
+          "event_type",
+          "incident_id"
+        ],
+        "title": "InternalInboxDispatchRequest",
+        "description": "Internal request to materialize deduplicated personal inbox items for an event."
+      },
+      "InternalInboxDispatchResponse": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event Id"
+          },
+          "created_count": {
+            "type": "integer",
+            "title": "Created Count"
+          },
+          "deduped_count": {
+            "type": "integer",
+            "title": "Deduped Count"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InboxNotificationDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event_id",
+          "created_count",
+          "deduped_count",
+          "items"
+        ],
+        "title": "InternalInboxDispatchResponse"
+      },
+      "JsonValue": {},
       "ListFailedEventsResponse": {
         "properties": {
           "items": {
@@ -6048,6 +7771,56 @@
           "expected_version"
         ],
         "title": "ReevaluateIncidentRequest"
+      },
+      "ReportCatalog": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCategoryEntry"
+            },
+            "type": "array",
+            "title": "Categories"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            },
+            "type": "array",
+            "title": "Locations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "categories",
+          "locations"
+        ],
+        "title": "ReportCatalog"
+      },
+      "ReportCategoryEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "accepts_general_reports": {
+            "type": "boolean",
+            "title": "Accepts General Reports"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "accepts_general_reports"
+        ],
+        "title": "ReportCategoryEntry"
       },
       "RetryRequest": {
         "properties": {
@@ -6687,6 +8460,28 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VersionedText": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "text"
+        ],
+        "title": "VersionedText"
       }
     },
     "securitySchemes": {

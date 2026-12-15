@@ -48,6 +48,10 @@ from app.automation.models import Notification as Notification  # noqa: E402, F4
 from app.automation.models import OutboxEvent as OutboxEvent  # noqa: E402, F401
 from app.comments.models import Comment as Comment  # noqa: E402, F401
 from app.evidence.models import IncidentAttachment as IncidentAttachment  # noqa: E402, F401
+from app.incidents.experience_models import IncidentDraft as IncidentDraft  # noqa: E402, F401
+from app.incidents.experience_models import (  # noqa: E402, F401
+    InformationRequest as InformationRequest,
+)
 from app.incidents.models import IdempotencyRecord as IdempotencyRecord  # noqa: E402, F401
 from app.incidents.models import Incident as Incident  # noqa: E402, F401
 from app.incidents.supplements import IncidentSupplement as IncidentSupplement  # noqa: E402, F401

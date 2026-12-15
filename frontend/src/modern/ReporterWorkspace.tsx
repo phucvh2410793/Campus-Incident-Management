@@ -1,6 +1,6 @@
 import { HistoryDetails } from './HistoryDetails.tsx'
 import { AttachmentList } from './AttachmentList.tsx'
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -25,6 +25,13 @@ import {
 } from 'lucide-react'
 import { demoClient } from '../api/demo-client.ts'
 import { reporterApiAdapter, type ReporterAdapterMode } from '../api/reporter-api-adapter.ts'
+import type { CatalogCategory, CatalogLocation } from '../api/admin-catalog-adapter.ts'
+import type {
+  DraftPayload,
+  ReporterFeedbackState,
+  ServerDraft,
+} from '../api/reporter-experience-adapter.ts'
+import { ReporterInbox } from './ReporterInbox.tsx'
 import type {
   Category,
   FormAnswers,
@@ -36,7 +43,7 @@ import type {
 } from '../types/incident.ts'
 import { errorText } from '../App.tsx'
 
-export const categoryInfo: Record<Category, { label: string; icon: typeof Droplets; description: string }> = {
+export const categoryInfo: Record<string, { label: string; icon: typeof Droplets; description: string }> = {
   water_leak: { label: 'Rò rỉ nước', icon: Droplets, description: 'Đường ống, ngập nước, khu vực trơn trượt' },
   electrical_hazard: { label: 'Nguy hiểm điện', icon: Zap, description: 'Dây điện, ổ cắm, khói hoặc tia lửa' },
   phishing: { label: 'Lừa đảo trực tuyến', icon: ShieldCheck, description: 'Email, tin nhắn hoặc đường dẫn giả mạo' },
@@ -68,7 +75,7 @@ export const formatDate = (value: string | null | undefined) =>
     : '—'
 
 export function CategoryIcon({ category }: { category: Category }) {
-  const Icon = categoryInfo[category]?.icon || Droplets
+  const Icon = categoryInfo[category]?.icon || FileText
   return (
     <span className={`m-category-icon ${category}`}>
       <Icon size={21} strokeWidth={1.8} />
@@ -202,15 +209,53 @@ export function ErrorState({ message, retry }: { message: string; retry: () => v
 
 export function ReporterWorkspace({
   page,
+  initialIncidentId,
+  onClearDeepLink,
+  onOpenIncident,
+  onUnreadChanged,
   onCreate,
   onBack,
 }: {
-  page: 'reports' | 'create'
+  page: 'reports' | 'create' | 'inbox'
+  initialIncidentId?: string | null
+  onClearDeepLink?: () => void
+  onOpenIncident?: (incidentId: string, deepLink: string) => void
+  onUnreadChanged?: (count: number) => void
   onCreate: () => void
   onBack: () => void
 }) {
   const [selected, setSelected] = useState<IncidentSummary | null>(null)
   const [revision, setRevision] = useState(0)
+
+  useEffect(() => {
+    if (!initialIncidentId || page !== 'reports') return
+    let active = true
+    demoClient
+      .getReporterIncidentDetail(initialIncidentId)
+      .then((detail) => {
+        if (!active) return
+        setSelected({
+          id: detail.id,
+          version: detail.version,
+          category: detail.category,
+          title: detail.title,
+          status: detail.status,
+          priority: detail.priority,
+          triage_required: detail.triage_required,
+          department_id: detail.department_id,
+          department_name: detail.department_name,
+          reported_at: detail.reported_at,
+          acknowledgment_deadline_at: detail.acknowledgment_deadline_at,
+          overdue: false,
+        })
+      })
+      .catch(() => {
+        // Không tìm thấy hoặc không có quyền truy cập hồ sơ deep link
+      })
+    return () => {
+      active = false
+    }
+  }, [initialIncidentId, page])
 
   return page === 'create' ? (
     <CreateReport
@@ -220,19 +265,32 @@ export function ReporterWorkspace({
         onBack()
       }}
     />
+  ) : page === 'inbox' ? (
+    <ReporterInbox
+      onOpenIncident={(incidentId, deepLink) => {
+        onOpenIncident?.(incidentId, deepLink)
+      }}
+      onUnreadChanged={onUnreadChanged}
+    />
   ) : (
     <>
       <ReporterHome
         revision={revision}
         onRefresh={() => setRevision((value) => value + 1)}
-        onClearSelection={() => setSelected(null)}
+        onClearSelection={() => {
+          setSelected(null)
+          onClearDeepLink?.()
+        }}
         onCreate={onCreate}
         onSelect={setSelected}
       />
       {selected && (
         <ReporterDetail
           item={selected}
-          onClose={() => setSelected(null)}
+          onClose={() => {
+            setSelected(null)
+            onClearDeepLink?.()
+          }}
           onUpdated={() => setRevision((value) => value + 1)}
         />
       )}
@@ -447,7 +505,13 @@ function ReporterHome({
 
 function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () => void }) {
   const [step, setStep] = useState(1)
-  const [category, setCategory] = useState<Category>('water_leak')
+  const [catalogCategories, setCatalogCategories] = useState<CatalogCategory[]>([])
+  const [category, setCategory] = useState<Category>('' as Category)
+  const [catalogLocations, setCatalogLocations] = useState<CatalogLocation[]>([])
+  const [locationStatus, setLocationStatus] = useState<'known' | 'unknown' | 'not_applicable'>('unknown')
+  const createKey = useRef<{ payload: string; key: string } | null>(null)
+  const legacy = ['water_leak', 'electrical_hazard', 'phishing'].includes(category)
+  const general = Boolean(category) && !legacy
   const [title, setTitle] = useState('')
   const [building, setBuilding] = useState('')
   const [location, setLocation] = useState('')
@@ -464,38 +528,201 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
   >('unknown')
   const [channel, setChannel] = useState<'email' | 'message' | 'other'>('email')
   const [sender, setSender] = useState('')
+  const [extraNote, setExtraNote] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [saving, setSaving] = useState(false)
   const [created, setCreated] = useState(false)
   const [error, setError] = useState('')
+  const [draftVersion, setDraftVersion] = useState<number | null>(null)
+  const [draftUpdatedAt, setDraftUpdatedAt] = useState<string | null>(null)
+  const [draftBusy, setDraftBusy] = useState(false)
+  const [draftNotice, setDraftNotice] = useState('')
+  const [draftConflict, setDraftConflict] = useState<{ message: string; latest?: ServerDraft } | null>(null)
+
+  const applyDraft = (draft: ServerDraft) => {
+    const p = draft.payload
+    setCategory(p.category || '')
+    setLocationStatus(p.location_status ?? 'unknown')
+    const fields = p.answers
+    setLeakAmount(fields.leak_amount === 'small' || fields.leak_amount === 'large' ? fields.leak_amount : 'unknown')
+    setNearElectricity(fields.near_electricity === 'yes' || fields.near_electricity === 'no' ? fields.near_electricity : 'unknown')
+    setSlipRisk(fields.slip_risk === true)
+    setWire(fields.exposed_wire === 'yes' || fields.exposed_wire === 'no' ? fields.exposed_wire : 'unknown')
+    setSmoke(fields.smoke_or_sparks === 'yes' || fields.smoke_or_sparks === 'no' ? fields.smoke_or_sparks : 'unknown')
+    setEquipment(typeof fields.equipment === 'string' ? fields.equipment : '')
+    setInteraction(fields.interaction === 'none' || fields.interaction === 'clicked_link' || fields.interaction === 'entered_information' ? fields.interaction : 'unknown')
+    setChannel(fields.channel === 'message' || fields.channel === 'other' ? fields.channel : 'email')
+    setSender(typeof fields.sender_text === 'string' ? fields.sender_text : '')
+    setExtraNote(typeof fields.additional_note === 'string' ? fields.additional_note : '')
+    setTitle(p.title || '')
+    setBuilding(p.building || '')
+    setLocation(p.location_detail || '')
+    setDescription(p.description || '')
+    setObserved(p.observed_at || '')
+    setDraftVersion(draft.version)
+    setDraftUpdatedAt(draft.updated_at)
+  }
+
+  useEffect(() => {
+    let active = true
+    demoClient
+      .getReporterDraft()
+      .then((draft) => {
+        if (active && draft) {
+          applyDraft(draft)
+        }
+      })
+      .catch(() => {
+        // Không có nháp hoặc chưa kết nối server draft
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    demoClient.getActiveLocations().then(items => { if (active) setCatalogLocations(items) })
+      .catch(err => { if (active) setError(errorText(err)) })
+    return () => { active = false }
+  }, [])
+
+  const buildDraftPayload = (): DraftPayload => ({
+    category,
+    title,
+    building,
+    location_status: locationStatus,
+    location_detail: location,
+    description,
+    observed_at: observed,
+    answers: answers as unknown as Record<string, unknown>,
+  })
+
+  const saveDraftNow = async () => {
+    if (draftBusy) return
+    setDraftBusy(true)
+    setDraftNotice('')
+    setDraftConflict(null)
+    try {
+      const saved = await demoClient.saveReporterDraft(buildDraftPayload(), draftVersion)
+      setDraftVersion(saved.version)
+      setDraftUpdatedAt(saved.updated_at)
+      setDraftNotice(`Đã lưu bản nháp v${saved.version} lên máy chủ.`)
+    } catch (err: unknown) {
+      const errObj = err as { error?: { code?: string; status?: number; message?: string; latest_draft?: ServerDraft } }
+      if (errObj?.error?.code === 'draft_conflict' || errObj?.error?.status === 409) {
+        setDraftConflict({
+          message: errObj.error.message || 'Xung đột bản nháp (409): Bản nháp đã thay đổi ở phiên khác.',
+          latest: errObj.error.latest_draft,
+        })
+      } else {
+        setError(errorText(err))
+      }
+    } finally {
+      setDraftBusy(false)
+    }
+  }
+
+  const reloadLatestDraft = async () => {
+    if (draftConflict?.latest) {
+      applyDraft(draftConflict.latest)
+      setDraftConflict(null)
+      setDraftNotice('Đã tải bản nháp mới nhất từ máy chủ.')
+      return
+    }
+    const latest = await demoClient.getReporterDraft().catch(() => null)
+    if (latest) {
+      applyDraft(latest)
+      setDraftConflict(null)
+      setDraftNotice('Đã tải bản nháp mới nhất từ máy chủ.')
+    }
+  }
+
+  const clearDraft = async () => {
+    if (draftBusy) return
+    setDraftBusy(true)
+    try {
+      await demoClient.deleteReporterDraft(draftVersion ?? undefined)
+      setDraftVersion(null)
+      setDraftUpdatedAt(null)
+      setDraftConflict(null)
+      setDraftNotice('Đã xóa bản nháp trên máy chủ.')
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setDraftBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    demoClient
+      .getActiveCategories()
+      .then((cats) => {
+        if (!active || !cats.length) return
+        setCatalogCategories(cats)
+      })
+      .catch(() => {
+        // Giữ danh mục mặc định khi không tải được catalog
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const categoryChoices: Array<{ code: Category; label: string; description: string }> =
+    catalogCategories.length
+      ? catalogCategories.map((c) => ({
+          code: c.code,
+          label: c.name,
+          description: c.description || categoryInfo[c.code]?.description || 'Báo cáo sự cố theo nhóm danh mục.',
+        }))
+      : Object.entries(categoryInfo).map(([code, info]) => ({
+          code,
+          label: info.label,
+          description: info.description,
+        }))
+
+  const selectedCategoryLabel =
+    categoryChoices.find((c) => c.code === category)?.label || categoryInfo[category]?.label || category
 
   const valid =
-    title.trim().length >= 5 && building.trim().length > 0 && description.trim().length >= 20
+    Boolean(category) && title.trim().length >= 5 && (!general || locationStatus === 'known' ? building.trim().length > 0 : true) && description.trim().length >= 20
 
   const answers: FormAnswers =
     category === 'water_leak'
       ? { leak_amount: leakAmount, near_electricity: nearElectricity, slip_risk: slipRisk }
       : category === 'electrical_hazard'
       ? { exposed_wire: wire, smoke_or_sparks: smoke, equipment: equipment.trim() }
-      : { interaction, channel, sender_text: sender.trim() }
+      : category === 'phishing'
+      ? { interaction, channel, sender_text: sender.trim() }
+      : extraNote.trim()
+      ? { additional_note: extraNote.trim() }
+      : {}
 
   const submit = async () => {
     if (!valid || saving || created) return
     setSaving(true)
     setError('')
     try {
-      const result = await demoClient.createIncident(
-        {
-          category,
-          title: title.trim(),
-          building: building.trim(),
-          location_detail: location.trim() || null,
-          description: description.trim(),
-          observed_at: observed ? new Date(observed).toISOString() : null,
-          answers,
-        },
-        crypto.randomUUID()
-      )
+      const input = {
+        category,
+        title: title.trim(),
+        building: building.trim(),
+        location_detail: location.trim() || null,
+        location_status: general ? locationStatus : undefined,
+        description: description.trim(),
+        observed_at: observed ? new Date(observed).toISOString() : null,
+        answers,
+      }
+      const fingerprint = JSON.stringify(input)
+      if (createKey.current?.payload !== fingerprint) {
+        createKey.current = { payload: fingerprint, key: crypto.randomUUID() }
+      }
+      const result = await demoClient.createIncident(input, createKey.current.key)
+      if (draftVersion !== null) {
+        await demoClient.deleteReporterDraft(draftVersion).catch(() => {})
+      }
 
       let version = result.data.version
       const failed: string[] = []
@@ -544,6 +771,42 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
         <p>Thông tin rõ ràng giúp bộ phận phụ trách xác định vị trí và xử lý nhanh hơn.</p>
       </div>
 
+      <div className="m-draft-bar">
+        <span>
+          {draftUpdatedAt
+            ? `Lần lưu nháp gần nhất: ${formatDate(draftUpdatedAt)} (v${draftVersion})`
+            : 'Chưa lưu nháp trên máy chủ — lưu nháp để tiếp tục khi đăng nhập lại.'}
+        </span>
+        <div className="m-draft-actions">
+          <button type="button" className="m-button secondary" disabled={draftBusy} onClick={saveDraftNow}>
+            {draftBusy ? 'Đang lưu nháp…' : 'Lưu nháp'}
+          </button>
+          {draftVersion !== null && (
+            <button type="button" className="m-button secondary" disabled={draftBusy} onClick={clearDraft}>
+              Xóa nháp
+            </button>
+          )}
+        </div>
+      </div>
+
+      {draftNotice && (
+        <div className="m-alert-box success" role="status">
+          <strong>Bản nháp:</strong> {draftNotice}
+        </div>
+      )}
+
+      {draftConflict && (
+        <div className="m-alert-box conflict" role="alert">
+          <AlertCircle size={18} style={{ float: 'left', marginRight: '8px' }} />
+          <strong>Xung đột bản nháp (409 Draft Conflict):</strong>
+          <p style={{ margin: '4px 0 8px' }}>{draftConflict.message}</p>
+          <button type="button" className="m-button secondary" onClick={reloadLatestDraft}>
+            <RefreshCw size={14} /> Tải bản nháp mới nhất
+          </button>
+        </div>
+      )}
+      {step < 3 && error && <p className="m-error" role="alert">{error}</p>}
+
       <div className="m-stepper" role="navigation" aria-label="Các bước tạo báo cáo">
         <div className={step >= 1 ? 'active' : ''}>
           <span>1</span> Chọn loại sự cố
@@ -564,31 +827,27 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
               <h2>Bạn muốn báo cáo điều gì?</h2>
               <p className="m-card-intro">Chọn loại gần nhất với tình huống bạn gặp.</p>
               <div className="m-category-grid" role="radiogroup" aria-label="Loại sự cố">
-                {(Object.keys(categoryInfo) as Category[]).map((key) => (
+                {categoryChoices.map((choice) => (
                   <button
-                    key={key}
+                    key={choice.code}
                     type="button"
                     role="radio"
-                    aria-checked={category === key}
+                    aria-checked={category === choice.code}
                     tabIndex={0}
-                    className={`m-category-choice ${category === key ? 'selected' : ''}`}
-                    onClick={() => setCategory(key)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        setCategory(key)
-                      }
-                    }}
+                    className={`m-category-choice ${category === choice.code ? 'selected' : ''}`}
+                    onClick={() => { if (category !== choice.code) { setBuilding(''); setLocation('') }; setCategory(choice.code) }}
                   >
-                    <CategoryIcon category={key} />
-                    <strong>{categoryInfo[key].label}</strong>
-                    <small>{categoryInfo[key].description}</small>
-                    <span className="m-choice-check">{category === key && <Check size={14} />}</span>
+                    <CategoryIcon category={choice.code} />
+                    <strong>{choice.label}</strong>
+                    <small>{choice.description}</small>
+                    <span className="m-choice-check">
+                      {category === choice.code && <Check size={14} />}
+                    </span>
                   </button>
                 ))}
               </div>
               <div className="m-form-actions">
-                <button className="m-button primary" onClick={() => setStep(2)}>
+                <button className="m-button primary" disabled={!category} onClick={() => setStep(2)}>
                   Tiếp tục <ArrowRight size={18} />
                 </button>
               </div>
@@ -610,6 +869,28 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                   <small>Ít nhất 5 ký tự</small>
                 </label>
 
+                {general && (
+                  <label className="m-field">Địa điểm
+                    <select value={locationStatus} onChange={(event) => {
+                      const value = event.target.value as typeof locationStatus
+                      setLocationStatus(value)
+                      if (value !== 'known') { setBuilding(''); setLocation('') }
+                    }}>
+                      <option value="unknown">Chưa rõ</option>
+                      <option value="known">Biết địa điểm</option>
+                      <option value="not_applicable">Không áp dụng</option>
+                    </select>
+                  </label>
+                )}
+                {general && locationStatus === 'known' && (
+                  <label className="m-field">Tòa nhà / khu vực
+                    <select value={building} onChange={event => setBuilding(event.target.value)}>
+                      <option value="">Chọn địa điểm</option>
+                      {catalogLocations.map(item => <option key={item.id} value={item.code}>{item.name}</option>)}
+                    </select>
+                  </label>
+                )}
+                {!general && (
                 <label className="m-field">
                   Tòa nhà / khu vực <b>*</b>
                   <input
@@ -620,6 +901,8 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                   />
                 </label>
 
+                )}
+                {(!general || locationStatus === 'known') && (
                 <label className="m-field">
                   Vị trí cụ thể
                   <input
@@ -629,6 +912,8 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                     placeholder="Tầng, phòng, khu vực…"
                   />
                 </label>
+
+                )}
 
                 <label className="m-field full">
                   Mô tả chi tiết <b>*</b>
@@ -654,7 +939,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
               </div>
 
               <div className="m-subform">
-                <h3>Thông tin bổ sung · {categoryInfo[category].label}</h3>
+                <h3>Thông tin bổ sung · {selectedCategoryLabel}</h3>
                 {category === 'water_leak' ? (
                   <div className="m-form-grid">
                     <label className="m-field">
@@ -730,7 +1015,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                       />
                     </label>
                   </div>
-                ) : (
+                ) : category === 'phishing' ? (
                   <div className="m-form-grid">
                     <label className="m-field">
                       Bạn đã tương tác thế nào?
@@ -769,6 +1054,18 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                       />
                     </label>
                   </div>
+                ) : (
+                  <div className="m-form-grid">
+                    <label className="m-field full">
+                      Ghi chú bổ sung cho nhóm {selectedCategoryLabel}
+                      <input
+                        value={extraNote}
+                        onChange={(event) => setExtraNote(event.target.value)}
+                        maxLength={200}
+                        placeholder="Thông tin chi tiết giúp bộ phận phụ trách tiếp nhận nhanh hơn (tùy chọn)"
+                      />
+                    </label>
+                  </div>
                 )}
               </div>
 
@@ -798,7 +1095,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
               <div className="m-review">
                 <div>
                   <span>Loại sự cố</span>
-                  <strong>{categoryInfo[category].label}</strong>
+                  <strong>{selectedCategoryLabel}</strong>
                 </div>
                 <div>
                   <span>Tiêu đề</span>
@@ -905,6 +1202,10 @@ function ReporterDetail({
   const [detail, setDetail] = useState<IncidentResponse | null>(null)
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [files, setFiles] = useState<AttachmentSummary[]>([])
+  const [feedback, setFeedback] = useState<ReporterFeedbackState | null>(null)
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
+  const [confirmNote, setConfirmNote] = useState('')
+  const [feedbackNotice, setFeedbackNotice] = useState('')
   const [newFile, setNewFile] = useState<File | null>(null)
   const [text, setText] = useState('')
   const [error, setError] = useState('')
@@ -945,12 +1246,14 @@ function ReporterDetail({
       demoClient.getReporterIncidentDetail(item.id),
       demoClient.getPublicHistory(item.id),
       demoClient.getReporterAttachments(item.id),
+      demoClient.getReporterFeedback(item.id).catch(() => null),
     ])
-      .then(([d, h, f]) => {
+      .then(([d, h, f, fb]) => {
         if (active) {
           setDetail(d)
           setHistory(h)
           setFiles(f)
+          setFeedback(fb)
           setError('')
           setConflictNotice('')
           setForbiddenNotice('')
@@ -975,6 +1278,48 @@ function ReporterDetail({
 
   const reloadLatest = () => {
     setRevision((v) => v + 1)
+  }
+
+  const sendInfoReply = async (requestId: string) => {
+    if (!detail || busy) return
+    const replyText = (replyDrafts[requestId] || '').trim()
+    if (!replyText) return
+    setBusy(true)
+    setError('')
+    setFeedbackNotice('')
+    try {
+      await demoClient.replyInfoRequest(detail.id, requestId, replyText, detail.version)
+      setReplyDrafts((prev) => ({ ...prev, [requestId]: '' }))
+      setFeedbackNotice('Đã gửi phản hồi yêu cầu bổ sung trong báo cáo.')
+      setRevision((v) => v + 1)
+      onUpdated()
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const sendResolutionDecision = async (decision: 'confirmed' | 'disagreed') => {
+    if (!detail || busy) return
+    setBusy(true)
+    setError('')
+    setFeedbackNotice('')
+    try {
+      await demoClient.confirmResolution(detail.id, decision, confirmNote, detail.version)
+      setConfirmNote('')
+      setFeedbackNotice(
+        decision === 'confirmed'
+          ? 'Bạn đã xác nhận sự cố được khắc phục đạt yêu cầu.'
+          : 'Đã gửi phản hồi chưa đồng ý kết quả để bộ phận xử lý kiểm tra lại.'
+      )
+      setRevision((v) => v + 1)
+      onUpdated()
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
   }
 
   const supplement = async () => {
@@ -1191,6 +1536,98 @@ function ReporterDetail({
             </>
           ) : (
             <>
+              {feedbackNotice && (
+                <div className="m-alert-box success" role="status">
+                  <strong>Phản hồi:</strong> {feedbackNotice}
+                </div>
+              )}
+
+              {feedback && feedback.info_requests.length > 0 && (
+                <>
+                  <h3>Yêu cầu bổ sung từ nhân viên ({feedback.info_requests.length})</h3>
+                  {feedback.info_requests.map((req) => (
+                    <div className="m-feedback-card" key={req.id}>
+                      <h4>
+                        {req.requested_by_name || 'Nhân viên xử lý'} ·{' '}
+                        <span className={`m-status ${req.status === 'answered' ? 'resolved' : 'assigned'}`}>
+                          <i />
+                          {req.status === 'answered' ? 'Đã trả lời' : 'Cần bổ sung'}
+                        </span>
+                      </h4>
+                      <p>{req.prompt}</p>
+                      {req.status === 'answered' ? (
+                        <p>
+                          <strong>Phản hồi của bạn:</strong> {req.reply_text}
+                        </p>
+                      ) : (
+                        <>
+                          <textarea
+                            rows={2}
+                            value={replyDrafts[req.id] || ''}
+                            onChange={(e) =>
+                              setReplyDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
+                            }
+                            placeholder="Nhập câu trả lời trực tiếp cho yêu cầu bổ sung này…"
+                          />
+                          <button
+                            type="button"
+                            className="m-button primary"
+                            disabled={busy || !(replyDrafts[req.id] || '').trim()}
+                            onClick={() => sendInfoReply(req.id)}
+                          >
+                            Trả lời yêu cầu
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </>
+              )}
+
+              {detail.status === 'resolved' && feedback && (
+                <div className="m-feedback-card">
+                  <h4>Xác nhận kết quả xử lý</h4>
+                  {feedback.resolution_confirmation.status === 'confirmed' ? (
+                    <p>
+                      <strong>Đã xác nhận đạt yêu cầu</strong>
+                      {feedback.resolution_confirmation.note ? `: ${feedback.resolution_confirmation.note}` : '.'}
+                    </p>
+                  ) : feedback.resolution_confirmation.status === 'disagreed' ? (
+                    <p>
+                      <strong>Chưa đồng ý kết quả:</strong> {feedback.resolution_confirmation.note}
+                    </p>
+                  ) : (
+                    <>
+                      <p>Sự cố đã được đánh dấu giải quyết. Bạn có đồng ý với kết quả xử lý không?</p>
+                      <textarea
+                        rows={2}
+                        value={confirmNote}
+                        onChange={(e) => setConfirmNote(e.target.value)}
+                        placeholder="Ghi chú xác nhận (bắt buộc tối thiểu 5 ký tự nếu chưa đồng ý)…"
+                      />
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="m-button primary"
+                          disabled={busy}
+                          onClick={() => sendResolutionDecision('confirmed')}
+                        >
+                          Xác nhận đã khắc phục
+                        </button>
+                        <button
+                          type="button"
+                          className="m-button secondary"
+                          disabled={busy || confirmNote.trim().length < 5}
+                          onClick={() => sendResolutionDecision('disagreed')}
+                        >
+                          Chưa đồng ý kết quả
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
               <h3>Lịch sử cập nhật công khai</h3>
               {history.length ? (
                 <div className="m-timeline">

@@ -8,9 +8,9 @@ Request, response và quyền của các endpoint `/api/v1` nằm ở đây. Khi
 | --- | --- |
 | Base URL | `/api/v1`; mọi endpoint bên dưới dùng prefix này, trừ health/OpenAPI có đường dẫn ghi rõ. |
 | Nội dung | JSON UTF-8 `application/json`; upload riêng dùng `multipart/form-data`; download trả stream với `Content-Disposition: attachment`. |
-| ID | UUID dạng chuỗi; client không tự chọn `reporter_id`, `actor_id`, `department_id` từ phiên hoặc vai trò. |
+| ID | ID hồ sơ và người dùng dùng UUID dạng chuỗi. ID danh mục và địa điểm dùng mã lấy từ catalog. Client không tự chọn `reporter_id`, `actor_id`, `department_id` từ phiên hoặc vai trò. |
 | Thời gian | ISO 8601 UTC có `Z`, ví dụ `2026-11-02T09:30:00Z`; input `observed_at` không được ở tương lai. |
-| Enum trên dây | `category`: `water_leak`, `electrical_hazard`, `phishing`; `status`: `reported`, `assigned`, `in_progress`, `resolved`, `closed`; `severity`: `low`, `medium`, `high`, `critical`; `priority`: `p1`, `p2`, `p3`. Tài liệu nghiệp vụ dùng tên hiển thị viết hoa cho cùng giá trị. |
+| Enum trên dây | Ba schema cũ dùng `category` là `water_leak`, `electrical_hazard` hoặc `phishing`. Báo cáo chung dùng `category_id` từ catalog. `status`: `reported`, `assigned`, `in_progress`, `resolved`, `closed`. `severity`: `low`, `medium`, `high`, `critical`. `priority`: `p1`, `p2`, `p3`. |
 | Chưa phân loại | `severity`, `priority`, `department_id`, `rule_evaluation` có thể `null`; `triage_required=true`. Không dùng `p3` như giá trị mặc định. |
 | Version | Mỗi incident có `version` nguyên dương. Mọi thao tác thay đổi một incident đã tồn tại gửi `expected_version`; nếu không khớp trả `409 version_conflict` và không ghi gì. |
 | Phân trang | `limit` mặc định 20, tối đa 100; `cursor` opaque. Sắp xếp danh sách theo `reported_at DESC, id DESC`. Response có `items`, `next_cursor` (`null` khi hết). Cursor không được dùng để vượt phạm vi quyền. |
@@ -19,6 +19,31 @@ Request, response và quyền của các endpoint `/api/v1` nằm ở đây. Khi
 | Môi trường | Localhost HTTP chỉ cho phát triển. Public deployment bắt buộc HTTPS và cấu hình CORS/origin riêng; không dùng cấu hình Compose hiện tại để public. |
 
 Các field ngoài hợp đồng bị từ chối bằng `422`, đặc biệt `reporter_id`, `actor_id`, `status`, `priority`, `severity`, `department_id` trong request tạo báo cáo. Client không được quyết định quyền hoặc kết quả rule.
+
+### Báo cáo chung (N2-NC9)
+
+- `GET /incidents/catalog` yêu cầu đăng nhập. Response gồm `categories` và `locations` đang hoạt động. Mỗi mục có `id` và `label`. Danh mục có thêm `accepts_general_reports` để chọn đúng schema gửi báo cáo. Migration cung cấp danh mục và địa điểm mẫu. API quản trị danh mục của N1 có thể dùng các bảng này.
+- `POST /incidents` giữ nguyên ba payload cũ và chấp nhận payload báo cáo chung có `category_id`, `title`, `description`, `location_status`, cùng các trường tuỳ chọn `location_id`, `location_detail`, `observed_at`, `answers`. `answers` là object tối đa 20 mục. Key là mã chữ thường, chữ số hoặc gạch dưới, dài tối đa 32 ký tự. Giá trị là chuỗi tối đa 500 ký tự, boolean hoặc null.
+- `location_status=known` yêu cầu `location_id` đang hoạt động và cho phép mô tả chi tiết. Với `unknown` hoặc `not_applicable`, bỏ cả ID lẫn mô tả vị trí. Response giữ `building` để hiển thị tên địa điểm hoặc nhãn tương ứng.
+- ID danh mục sai, bị tắt hoặc chọn schema chung cho một trong ba loại cũ trả `422 invalid_category`. ID địa điểm sai hoặc bị tắt trả `422 invalid_location`. Các lỗi hình dạng payload trả `422 validation_error`.
+- Dùng `GET /incidents?category_id=lost_found` để lọc. `category_id` và `location_id` là trường `code` từ catalog N1. Màn quản trị dùng UUID để sửa từng mục. Response có nhãn danh mục chụp khi lưu báo cáo, kể cả sau khi quản trị viên đổi tên hoặc tắt danh mục.
+- Request tạo vẫn dùng `Idempotency-Key`. Mỗi báo cáo mới lưu incident, kết quả rule, key và outbox trong cùng transaction. Nhóm chưa có rule vào hàng chờ triage với priority null. n8n xử lý outbox sau khi backend lưu thành công.
+
+Xem [payload mẫu hợp lệ và sai cho N2-NC9](fixtures/n2-nc9-reports.json).
+
+### Nháp, yêu cầu bổ sung và phản hồi kết quả
+
+| Endpoint | Quyền và hành vi |
+| --- | --- |
+| `GET /incidents/drafts/current` | Trả nháp của tài khoản đang đăng nhập. `404` nếu chưa có nháp. |
+| `PUT /incidents/drafts/current` | Gửi `payload` và `expected_version`. Dùng `null` khi tạo lần đầu. Trả `409 draft_conflict` nếu phiên khác đã cập nhật. |
+| `DELETE /incidents/drafts/current?expected_version=1` | Xóa nháp đúng phiên bản. `204` khi đã xóa hoặc không còn nháp. |
+| `GET /incidents/{id}/feedback` | Người có quyền xem hồ sơ đọc yêu cầu, câu trả lời và xác nhận kết quả. |
+| `POST /incidents/{id}/info-requests` | Nhân viên có quyền xử lý gửi `text` và `expected_version` khi hồ sơ còn mở. |
+| `POST /incidents/{id}/info-requests/{request_id}/reply` | Người tạo báo cáo gửi `text` và `expected_version` vào đúng yêu cầu. |
+| `POST /incidents/{id}/resolution-confirmation` | Người tạo báo cáo xác nhận `confirmed` hoặc `disagreed` cho lần xử lý hiện tại. Cần `expected_version` và lý do ít nhất 5 ký tự khi chưa đồng ý. |
+
+Các thao tác phản hồi cập nhật version, audit và inbox cùng transaction. Inbox chứa nội dung nhắc chung và liên kết tới hồ sơ. API kiểm quyền hồ sơ khi người nhận mở liên kết. Nhân viên dùng thêm `handler_id`, `reported_from`, `reported_to`, `queue=awaiting_information`, `queue=unassigned` hoặc `overdue=true` để lọc hàng đợi. Ngày lọc tính theo UTC và bao gồm ngày kết thúc.
 
 ### Lỗi chung
 
