@@ -216,10 +216,16 @@ export class ReporterApiAdapter {
         headers['Authorization'] = `Bearer ${this.token}`
       }
 
+      const { category, building, location_detail, location_status, ...fields } = input
+      const general = !['water_leak', 'electrical_hazard', 'phishing'].includes(category)
+      const payload = general ? {
+        ...fields, category_id: category, location_status: location_status ?? 'unknown',
+        ...(location_status === 'known' ? { location_id: building, location_detail } : {}),
+      } : { ...fields, category, building, location_detail }
       const res = await fetch(`${this.baseUrl}/incidents`, {
         method: 'POST',
         headers,
-        body: JSON.stringify(input),
+        body: JSON.stringify(payload),
       })
 
       if (!res.ok) await this.handleFetchError(res)

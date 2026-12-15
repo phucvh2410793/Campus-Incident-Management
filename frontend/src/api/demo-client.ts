@@ -6,8 +6,20 @@ import {
   type PriorityInput,
   type DispositionInput,
 } from '../mocks/n7-role-mock-api.ts'
-import { staffApiAdapter, type AdapterMode } from './staff-api-adapter.ts'
+import { staffApiAdapter, type AdapterMode, type StaffQueueParams } from './staff-api-adapter.ts'
 import { reporterApiAdapter, type ReporterAdapterMode } from './reporter-api-adapter.ts'
+import {
+  adminCatalogAdapter,
+  type AdminUserCreateInput,
+  type AdminUserPatchInput,
+  type CategoryCreateInput,
+  type CategoryPatchInput,
+  type DepartmentCreateInput,
+  type DepartmentPatchInput,
+  type LocationCreateInput,
+  type LocationPatchInput,
+  type LocationType,
+} from './admin-catalog-adapter.ts'
 import {
   reporterExperienceAdapter,
   type DraftPayload,
@@ -26,7 +38,6 @@ import type {
   HistoryItem,
   IncidentResponse,
   IncidentSummary,
-  Priority,
   Status,
 } from '../types/incident.ts'
 
@@ -36,6 +47,7 @@ export interface DemoSession {
 }
 
 let session: DemoSession | null = null
+let restorePromise: Promise<DemoSession | null> | null = null
 
 export const demoClient = {
   // N6-W11: Đặt lại dữ liệu demo người báo cáo về trạng thái gốc
@@ -49,11 +61,13 @@ export const demoClient = {
   getAdapterMode: (): AdapterMode => staffApiAdapter.getMode(),
   setAdapterMode: (mode: AdapterMode) => {
     staffApiAdapter.setMode(mode)
+    adminCatalogAdapter.setMode(mode)
     reporterExperienceAdapter.setMode(mode)
   },
   getReporterAdapterMode: (): ReporterAdapterMode => reporterApiAdapter.getMode(),
   setReporterAdapterMode: (mode: ReporterAdapterMode) => {
     reporterApiAdapter.setMode(mode)
+    adminCatalogAdapter.setMode(mode)
     reporterExperienceAdapter.setMode(mode)
   },
   checkBackendHealth: () => staffApiAdapter.checkBackendHealth(),
@@ -64,6 +78,7 @@ export const demoClient = {
       const resp = await fetch('/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ email, password }),
       })
       if (!resp.ok) {
@@ -76,6 +91,7 @@ export const demoClient = {
       session = { user: data.user, accessToken: data.access_token }
       staffApiAdapter.setBearerToken(data.access_token)
       reporterApiAdapter.setBearerToken(data.access_token)
+      adminCatalogAdapter.setBearerToken(data.access_token)
       reporterExperienceAdapter.setBearerToken(data.access_token)
       return session
     }
@@ -84,8 +100,48 @@ export const demoClient = {
     session = { user: result.user, accessToken: result.access_token }
     staffApiAdapter.setBearerToken(result.access_token)
     reporterApiAdapter.setBearerToken(result.access_token)
+    adminCatalogAdapter.setBearerToken(result.access_token)
     reporterExperienceAdapter.setBearerToken(result.access_token)
     return session
+  },
+
+  async restoreSession(): Promise<DemoSession | null> {
+    if (staffApiAdapter.getMode() !== 'real' || typeof fetch === 'undefined') {
+      return session
+    }
+    if (session) return session
+    if (restorePromise) return restorePromise
+    restorePromise = (async () => {
+      try {
+        const resp = await fetch('/api/v1/auth/refresh', {
+          method: 'POST',
+          credentials: 'include',
+        })
+        if (resp.ok) {
+          const data = await resp.json()
+          session = { user: data.user, accessToken: data.access_token }
+          staffApiAdapter.setBearerToken(data.access_token)
+          reporterApiAdapter.setBearerToken(data.access_token)
+          adminCatalogAdapter.setBearerToken(data.access_token)
+          reporterExperienceAdapter.setBearerToken(data.access_token)
+          return session
+        }
+        if (resp.status === 401) {
+          session = null
+          staffApiAdapter.setBearerToken(null)
+          reporterApiAdapter.setBearerToken(null)
+          adminCatalogAdapter.setBearerToken(null)
+          reporterExperienceAdapter.setBearerToken(null)
+          return null
+        }
+      } catch {
+        // Network error during restore
+      }
+      return null
+    })().finally(() => {
+      restorePromise = null
+    })
+    return restorePromise
   },
 
   async getMe(): Promise<UserSummary | null> {
@@ -93,6 +149,7 @@ export const demoClient = {
     try {
       const resp = await fetch('/api/v1/auth/me', {
         headers: { 'Authorization': `Bearer ${session.accessToken}` },
+        credentials: 'include',
       })
       if (resp.ok) {
         const user = await resp.json()
@@ -100,7 +157,7 @@ export const demoClient = {
         return user
       }
       if (resp.status === 401) {
-        this.logout()
+        await this.logout()
         return null
       }
     } catch {
@@ -114,13 +171,15 @@ export const demoClient = {
     session = null
     staffApiAdapter.setBearerToken(null)
     reporterApiAdapter.setBearerToken(null)
+    adminCatalogAdapter.setBearerToken(null)
     reporterExperienceAdapter.setBearerToken(null)
 
-    if (token && typeof fetch !== 'undefined') {
+    if (typeof fetch !== 'undefined') {
       try {
         await fetch('/api/v1/auth/logout', {
           method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}` },
+          credentials: 'include',
+          headers: token ? { 'Authorization': `Bearer ${token}` } : {},
         })
       } catch {
         // Best effort
@@ -135,7 +194,7 @@ export const demoClient = {
     return (await reporterApiAdapter.getMyIncidents(session.user.id, { limit: 100 })).items
   },
   async staffIncidents(
-    filters: { status?: Status; priority?: Priority; department_id?: string; search?: string } = {}
+    filters: StaffQueueParams = {}
   ): Promise<IncidentResponse[]> {
     if (!session || session.user.role === 'reporter') {
       throw new Error('Tài khoản không có quyền xem hàng đợi xử lý.')
@@ -296,7 +355,72 @@ export const demoClient = {
     return staffApiAdapter.retryOutboxEvent(eventId, reason, session.user)
   },
 
+  // N7-NC9-02: Catalog & Admin Management API (N1 /api/v1/catalog/* & /api/v1/admin/*)
+  async getActiveCategories() {
+    return adminCatalogAdapter.getActiveCategories()
+  },
+
+  async getActiveDepartments() {
+    return adminCatalogAdapter.getActiveDepartments()
+  },
+
+  async getActiveLocations(params?: { location_type?: LocationType; parent_id?: string }) {
+    return adminCatalogAdapter.getActiveLocations(params)
+  },
+
+  async listAdminCategories() {
+    return adminCatalogAdapter.listAdminCategories(session?.user || null)
+  },
+
+  async createAdminCategory(input: CategoryCreateInput) {
+    return adminCatalogAdapter.createCategory(input, session?.user || null)
+  },
+
+  async updateAdminCategory(id: string, patch: CategoryPatchInput) {
+    return adminCatalogAdapter.updateCategory(id, patch, session?.user || null)
+  },
+
+  async listAdminDepartments() {
+    return adminCatalogAdapter.listAdminDepartments(session?.user || null)
+  },
+
+  async createAdminDepartment(input: DepartmentCreateInput) {
+    return adminCatalogAdapter.createDepartment(input, session?.user || null)
+  },
+
+  async updateAdminDepartment(id: string, patch: DepartmentPatchInput) {
+    return adminCatalogAdapter.updateDepartment(id, patch, session?.user || null)
+  },
+
+  async listAdminLocations() {
+    return adminCatalogAdapter.listAdminLocations(session?.user || null)
+  },
+
+  async createAdminLocation(input: LocationCreateInput) {
+    return adminCatalogAdapter.createLocation(input, session?.user || null)
+  },
+
+  async updateAdminLocation(id: string, patch: LocationPatchInput) {
+    return adminCatalogAdapter.updateLocation(id, patch, session?.user || null)
+  },
+
+  async listAdminUsers(filters?: { role?: UserSummary['role']; department_id?: string; is_active?: boolean }) {
+    return adminCatalogAdapter.listAdminUsers(session?.user || null, filters)
+  },
+
+  async createAdminUser(input: AdminUserCreateInput) {
+    return adminCatalogAdapter.createUser(input, session?.user || null)
+  },
+
+  async updateAdminUser(id: string, patch: AdminUserPatchInput) {
+    return adminCatalogAdapter.updateUser(id, patch, session?.user || null)
+  },
+
   // N6-NC10-01: Draft Server (N2), Phản hồi / Xác nhận (N4), Personal Inbox (N5)
+  async requestIncidentInformation(id: string, text: string, version: number) {
+    return reporterExperienceAdapter.requestInformation(id, text, version, session?.user || null)
+  },
+
   async getReporterDraft() {
     return reporterExperienceAdapter.getDraft(session?.user || null)
   },
@@ -305,8 +429,8 @@ export const demoClient = {
     return reporterExperienceAdapter.saveDraft(payload, expectedVersion, session?.user || null)
   },
 
-  async deleteReporterDraft() {
-    return reporterExperienceAdapter.deleteDraft(session?.user || null)
+  async deleteReporterDraft(expectedVersion?: number) {
+    return reporterExperienceAdapter.deleteDraft(session?.user || null, expectedVersion)
   },
 
   async getReporterFeedback(incidentId: string) {
@@ -349,6 +473,7 @@ export const demoClient = {
   resetDemoData(): void {
     staffApiAdapter.resetData()
     reporterApiAdapter.reset()
+    adminCatalogAdapter.resetData()
     reporterExperienceAdapter.reset()
   },
 }

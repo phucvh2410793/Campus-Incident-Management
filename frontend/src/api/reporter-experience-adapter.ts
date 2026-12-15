@@ -15,6 +15,7 @@ export interface DraftPayload {
   category: Category
   title: string
   building: string
+  location_status?: 'known' | 'unknown' | 'not_applicable'
   location_detail: string
   description: string
   observed_at: string
@@ -34,6 +35,7 @@ export interface InfoRequestItem {
   incident_id: string
   prompt: string
   requested_by: string
+  requested_by_name?: string | null
   requested_at: string
   status: 'open' | 'answered'
   reply_text: string | null
@@ -316,11 +318,11 @@ class ReporterExperienceAdapter {
       return await res.json()
     }
     const existing = this.draftsByUser.get(user.id)
-    if (existing && expectedVersion !== null && existing.version !== expectedVersion) {
+    if ((existing?.version ?? null) !== expectedVersion) {
       throw {
         error: {
           code: 'draft_conflict',
-          message: `Xung đột bản nháp (409): Bản nháp trên máy chủ đã là v${existing.version} (bạn đang gửi v${expectedVersion}). Vui lòng tải bản nháp mới nhất.`,
+          message: `Xung đột bản nháp (409): Bản nháp trên máy chủ đã là v${existing?.version ?? 0} (bạn đang gửi v${expectedVersion}). Vui lòng tải bản nháp mới nhất.`,
           status: 409,
           latest_draft: structuredClone(existing),
         },
@@ -337,15 +339,20 @@ class ReporterExperienceAdapter {
     return structuredClone(next)
   }
 
-  async deleteDraft(actor: UserSummary | null): Promise<void> {
+  async deleteDraft(actor: UserSummary | null, expectedVersion?: number): Promise<void> {
     const user = this.assertAuthenticated(actor)
     if (this.mode === 'real') {
-      const res = await fetch(`${this.baseUrl}/incidents/drafts/current`, {
+      if (expectedVersion === undefined) return
+      const res = await fetch(`${this.baseUrl}/incidents/drafts/current?expected_version=${expectedVersion}`, {
         method: 'DELETE',
         headers: this.authHeaders(),
       })
       if (res.status === 404 || res.status === 204 || res.ok) return
       await this.handleFetchError(res)
+    }
+    const current = this.draftsByUser.get(user.id)
+    if (current && expectedVersion !== undefined && current.version !== expectedVersion) {
+      throw { error: { code: 'draft_conflict', status: 409, message: 'Bản nháp đã thay đổi.' } }
     }
     this.draftsByUser.delete(user.id)
   }
@@ -353,6 +360,27 @@ class ReporterExperienceAdapter {
   // ============================================================================
   // 2. YÊU CẦU BỔ SUNG & XÁC NHẬN KẾT QUẢ (N4)
   // ============================================================================
+
+  async requestInformation(incidentId: string, text: string, version: number, actor: UserSummary | null): Promise<InfoRequestItem> {
+    const user = this.assertAuthenticated(actor)
+    if (this.mode === 'real') {
+      const res = await fetch(`${this.baseUrl}/incidents/${incidentId}/info-requests`, {
+        method: 'POST', headers: this.authHeaders(),
+        body: JSON.stringify({ text, expected_version: version }),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      return await res.json()
+    }
+    const state = await this.getFeedback(incidentId, user)
+    const request: InfoRequestItem = {
+      id: crypto.randomUUID(), incident_id: incidentId, prompt: text,
+      requested_by: user.display_name, requested_at: new Date().toISOString(),
+      status: 'open', reply_text: null, replied_at: null,
+    }
+    state.info_requests.push(request)
+    this.feedbackByIncident[incidentId] = state
+    return request
+  }
 
   async getFeedback(incidentId: string, actor: UserSummary | null): Promise<ReporterFeedbackState> {
     this.assertAuthenticated(actor)

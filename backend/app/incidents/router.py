@@ -1,6 +1,6 @@
 """Incident creation and scoped read APIs."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -14,16 +14,22 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.admin.catalog import list_active_categories, list_active_locations
 from app.auth.dependencies import get_db
 from app.auth.policy import IncidentPolicy, Principal, get_principal, require_permission
 from app.incidents.models import Incident
 from app.incidents.schemas import (
-    IncidentCreateRequest,
+    LEGACY_CATEGORIES,
+    CatalogEntry,
+    CatalogId,
     IncidentPage,
     IncidentResponse,
     IncidentSummary,
     ManualTriageRequest,
     ReevaluateIncidentRequest,
+    ReportCatalog,
+    ReportCategoryEntry,
+    ReportCreateRequest,
     RuleEvaluationResponse,
     validate_incident_create,
 )
@@ -70,7 +76,19 @@ class IncidentRoute(APIRoute):
 
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incidents"], route_class=IncidentRoute)
-_create_schema = TypeAdapter(IncidentCreateRequest).json_schema()
+_create_schema = TypeAdapter(ReportCreateRequest).json_schema()
+_create_definitions = _create_schema.pop("$defs")
+
+
+def _inline_create_schema(node):
+    # This schema is embedded in the operation, where root-level $defs would not resolve.
+    if isinstance(node, dict):
+        if "$ref" in node:
+            return _inline_create_schema(_create_definitions[node["$ref"].split("/")[-1]])
+        return {k: _inline_create_schema(v) for k, v in node.items() if k != "discriminator"}
+    if isinstance(node, list):
+        return [_inline_create_schema(item) for item in node]
+    return node
 
 
 def _request_id(request: Request) -> UUID:
@@ -107,7 +125,7 @@ def error_response(status_code: int, code: str, message: str, request_id: UUID, 
     openapi_extra={
         "requestBody": {
             "required": True,
-            "content": {"application/json": {"schema": _create_schema}},
+            "content": {"application/json": {"schema": _inline_create_schema(_create_schema)}},
         },
         "parameters": [
             {
@@ -171,12 +189,25 @@ def get_incidents(
     cursor: str | None = None,
     status: Literal["reported", "assigned", "in_progress", "resolved", "closed"] | None = None,
     category: Literal["water_leak", "electrical_hazard", "phishing"] | None = None,
+    category_id: CatalogId | None = None,
     priority: Literal["p1", "p2", "p3"] | None = None,
     department_id: UUID | None = None,
     triage_required: bool | None = None,
     overdue: bool | None = None,
+    handler_id: UUID | None = None,
+    reported_from: date | None = None,
+    reported_to: date | None = None,
+    queue: Literal["awaiting_information", "unassigned"] | None = None,
 ):
+    if category is not None and category_id is not None and category != category_id:
+        return error_response(
+            422, "validation_error", "category and category_id must match", _request_id(request)
+        )
     now = datetime.now(UTC)
+    if reported_to == date.max or (reported_from and reported_to and reported_from > reported_to):
+        return error_response(
+            422, "validation_error", "Invalid report date range", _request_id(request)
+        )
     try:
         incidents, next_cursor = list_incidents(
             db,
@@ -184,12 +215,22 @@ def get_incidents(
             limit=limit,
             cursor=cursor,
             status=status,
-            category=category,
+            category=category_id or category,
             priority=priority,
             department_id=department_id,
             triage_required=triage_required,
             overdue=overdue,
             now=now,
+            handler_id=handler_id,
+            reported_from=(
+                datetime.combine(reported_from, time.min, UTC) if reported_from else None
+            ),
+            reported_before=(
+                datetime.combine(reported_to + timedelta(days=1), time.min, UTC)
+                if reported_to
+                else None
+            ),
+            queue=queue,
         )
     except ValueError:
         return error_response(422, "validation_error", "Invalid cursor", _request_id(request))
@@ -207,6 +248,23 @@ def get_incidents(
         for incident in incidents
     ]
     return IncidentPage(items=items, next_cursor=next_cursor)
+
+
+@router.get("/catalog", response_model=ReportCatalog)
+def get_report_catalog(principal: CurrentPrincipal, db: DbSession):
+    return ReportCatalog(
+        categories=[
+            ReportCategoryEntry(
+                id=item.code,
+                label=item.name,
+                accepts_general_reports=item.code not in LEGACY_CATEGORIES,
+            )
+            for item in list_active_categories(db)
+        ],
+        locations=[
+            CatalogEntry(id=item.code, label=item.name) for item in list_active_locations(db)
+        ],
+    )
 
 
 @router.get("/{incident_id}", response_model=IncidentResponse)

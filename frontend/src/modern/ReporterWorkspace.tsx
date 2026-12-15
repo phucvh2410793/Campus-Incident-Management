@@ -1,6 +1,6 @@
 import { HistoryDetails } from './HistoryDetails.tsx'
 import { AttachmentList } from './AttachmentList.tsx'
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { demoClient } from '../api/demo-client.ts'
 import { reporterApiAdapter, type ReporterAdapterMode } from '../api/reporter-api-adapter.ts'
+import type { CatalogCategory, CatalogLocation } from '../api/admin-catalog-adapter.ts'
 import type {
   DraftPayload,
   ReporterFeedbackState,
@@ -42,7 +43,7 @@ import type {
 } from '../types/incident.ts'
 import { errorText } from '../App.tsx'
 
-export const categoryInfo: Record<Category, { label: string; icon: typeof Droplets; description: string }> = {
+export const categoryInfo: Record<string, { label: string; icon: typeof Droplets; description: string }> = {
   water_leak: { label: 'Rò rỉ nước', icon: Droplets, description: 'Đường ống, ngập nước, khu vực trơn trượt' },
   electrical_hazard: { label: 'Nguy hiểm điện', icon: Zap, description: 'Dây điện, ổ cắm, khói hoặc tia lửa' },
   phishing: { label: 'Lừa đảo trực tuyến', icon: ShieldCheck, description: 'Email, tin nhắn hoặc đường dẫn giả mạo' },
@@ -74,7 +75,7 @@ export const formatDate = (value: string | null | undefined) =>
     : '—'
 
 export function CategoryIcon({ category }: { category: Category }) {
-  const Icon = categoryInfo[category]?.icon || Droplets
+  const Icon = categoryInfo[category]?.icon || FileText
   return (
     <span className={`m-category-icon ${category}`}>
       <Icon size={21} strokeWidth={1.8} />
@@ -504,7 +505,13 @@ function ReporterHome({
 
 function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () => void }) {
   const [step, setStep] = useState(1)
-  const [category, setCategory] = useState<Category>('water_leak')
+  const [catalogCategories, setCatalogCategories] = useState<CatalogCategory[]>([])
+  const [category, setCategory] = useState<Category>('' as Category)
+  const [catalogLocations, setCatalogLocations] = useState<CatalogLocation[]>([])
+  const [locationStatus, setLocationStatus] = useState<'known' | 'unknown' | 'not_applicable'>('unknown')
+  const createKey = useRef<{ payload: string; key: string } | null>(null)
+  const legacy = ['water_leak', 'electrical_hazard', 'phishing'].includes(category)
+  const general = Boolean(category) && !legacy
   const [title, setTitle] = useState('')
   const [building, setBuilding] = useState('')
   const [location, setLocation] = useState('')
@@ -521,6 +528,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
   >('unknown')
   const [channel, setChannel] = useState<'email' | 'message' | 'other'>('email')
   const [sender, setSender] = useState('')
+  const [extraNote, setExtraNote] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [saving, setSaving] = useState(false)
   const [created, setCreated] = useState(false)
@@ -533,7 +541,19 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
 
   const applyDraft = (draft: ServerDraft) => {
     const p = draft.payload
-    setCategory(p.category || 'water_leak')
+    setCategory(p.category || '')
+    setLocationStatus(p.location_status ?? 'unknown')
+    const fields = p.answers
+    setLeakAmount(fields.leak_amount === 'small' || fields.leak_amount === 'large' ? fields.leak_amount : 'unknown')
+    setNearElectricity(fields.near_electricity === 'yes' || fields.near_electricity === 'no' ? fields.near_electricity : 'unknown')
+    setSlipRisk(fields.slip_risk === true)
+    setWire(fields.exposed_wire === 'yes' || fields.exposed_wire === 'no' ? fields.exposed_wire : 'unknown')
+    setSmoke(fields.smoke_or_sparks === 'yes' || fields.smoke_or_sparks === 'no' ? fields.smoke_or_sparks : 'unknown')
+    setEquipment(typeof fields.equipment === 'string' ? fields.equipment : '')
+    setInteraction(fields.interaction === 'none' || fields.interaction === 'clicked_link' || fields.interaction === 'entered_information' ? fields.interaction : 'unknown')
+    setChannel(fields.channel === 'message' || fields.channel === 'other' ? fields.channel : 'email')
+    setSender(typeof fields.sender_text === 'string' ? fields.sender_text : '')
+    setExtraNote(typeof fields.additional_note === 'string' ? fields.additional_note : '')
     setTitle(p.title || '')
     setBuilding(p.building || '')
     setLocation(p.location_detail || '')
@@ -560,10 +580,18 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     }
   }, [])
 
+  useEffect(() => {
+    let active = true
+    demoClient.getActiveLocations().then(items => { if (active) setCatalogLocations(items) })
+      .catch(err => { if (active) setError(errorText(err)) })
+    return () => { active = false }
+  }, [])
+
   const buildDraftPayload = (): DraftPayload => ({
     category,
     title,
     building,
+    location_status: locationStatus,
     location_detail: location,
     description,
     observed_at: observed,
@@ -614,7 +642,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     if (draftBusy) return
     setDraftBusy(true)
     try {
-      await demoClient.deleteReporterDraft()
+      await demoClient.deleteReporterDraft(draftVersion ?? undefined)
       setDraftVersion(null)
       setDraftUpdatedAt(null)
       setDraftConflict(null)
@@ -626,33 +654,75 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     }
   }
 
+  useEffect(() => {
+    let active = true
+    demoClient
+      .getActiveCategories()
+      .then((cats) => {
+        if (!active || !cats.length) return
+        setCatalogCategories(cats)
+      })
+      .catch(() => {
+        // Giữ danh mục mặc định khi không tải được catalog
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const categoryChoices: Array<{ code: Category; label: string; description: string }> =
+    catalogCategories.length
+      ? catalogCategories.map((c) => ({
+          code: c.code,
+          label: c.name,
+          description: c.description || categoryInfo[c.code]?.description || 'Báo cáo sự cố theo nhóm danh mục.',
+        }))
+      : Object.entries(categoryInfo).map(([code, info]) => ({
+          code,
+          label: info.label,
+          description: info.description,
+        }))
+
+  const selectedCategoryLabel =
+    categoryChoices.find((c) => c.code === category)?.label || categoryInfo[category]?.label || category
+
   const valid =
-    title.trim().length >= 5 && building.trim().length > 0 && description.trim().length >= 20
+    Boolean(category) && title.trim().length >= 5 && (!general || locationStatus === 'known' ? building.trim().length > 0 : true) && description.trim().length >= 20
 
   const answers: FormAnswers =
     category === 'water_leak'
       ? { leak_amount: leakAmount, near_electricity: nearElectricity, slip_risk: slipRisk }
       : category === 'electrical_hazard'
       ? { exposed_wire: wire, smoke_or_sparks: smoke, equipment: equipment.trim() }
-      : { interaction, channel, sender_text: sender.trim() }
+      : category === 'phishing'
+      ? { interaction, channel, sender_text: sender.trim() }
+      : extraNote.trim()
+      ? { additional_note: extraNote.trim() }
+      : {}
 
   const submit = async () => {
     if (!valid || saving || created) return
     setSaving(true)
     setError('')
     try {
-      const result = await demoClient.createIncident(
-        {
-          category,
-          title: title.trim(),
-          building: building.trim(),
-          location_detail: location.trim() || null,
-          description: description.trim(),
-          observed_at: observed ? new Date(observed).toISOString() : null,
-          answers,
-        },
-        crypto.randomUUID()
-      )
+      const input = {
+        category,
+        title: title.trim(),
+        building: building.trim(),
+        location_detail: location.trim() || null,
+        location_status: general ? locationStatus : undefined,
+        description: description.trim(),
+        observed_at: observed ? new Date(observed).toISOString() : null,
+        answers,
+      }
+      const fingerprint = JSON.stringify(input)
+      if (createKey.current?.payload !== fingerprint) {
+        createKey.current = { payload: fingerprint, key: crypto.randomUUID() }
+      }
+      const result = await demoClient.createIncident(input, createKey.current.key)
+      if (draftVersion !== null) {
+        await demoClient.deleteReporterDraft(draftVersion).catch(() => {})
+      }
 
       let version = result.data.version
       const failed: string[] = []
@@ -678,7 +748,6 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
         )
         setCreated(true)
       } else {
-        await demoClient.deleteReporterDraft().catch(() => {})
         onDone()
       }
     } catch (err) {
@@ -736,6 +805,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
           </button>
         </div>
       )}
+      {step < 3 && error && <p className="m-error" role="alert">{error}</p>}
 
       <div className="m-stepper" role="navigation" aria-label="Các bước tạo báo cáo">
         <div className={step >= 1 ? 'active' : ''}>
@@ -757,31 +827,27 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
               <h2>Bạn muốn báo cáo điều gì?</h2>
               <p className="m-card-intro">Chọn loại gần nhất với tình huống bạn gặp.</p>
               <div className="m-category-grid" role="radiogroup" aria-label="Loại sự cố">
-                {(Object.keys(categoryInfo) as Category[]).map((key) => (
+                {categoryChoices.map((choice) => (
                   <button
-                    key={key}
+                    key={choice.code}
                     type="button"
                     role="radio"
-                    aria-checked={category === key}
+                    aria-checked={category === choice.code}
                     tabIndex={0}
-                    className={`m-category-choice ${category === key ? 'selected' : ''}`}
-                    onClick={() => setCategory(key)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        setCategory(key)
-                      }
-                    }}
+                    className={`m-category-choice ${category === choice.code ? 'selected' : ''}`}
+                    onClick={() => { if (category !== choice.code) { setBuilding(''); setLocation('') }; setCategory(choice.code) }}
                   >
-                    <CategoryIcon category={key} />
-                    <strong>{categoryInfo[key].label}</strong>
-                    <small>{categoryInfo[key].description}</small>
-                    <span className="m-choice-check">{category === key && <Check size={14} />}</span>
+                    <CategoryIcon category={choice.code} />
+                    <strong>{choice.label}</strong>
+                    <small>{choice.description}</small>
+                    <span className="m-choice-check">
+                      {category === choice.code && <Check size={14} />}
+                    </span>
                   </button>
                 ))}
               </div>
               <div className="m-form-actions">
-                <button className="m-button primary" onClick={() => setStep(2)}>
+                <button className="m-button primary" disabled={!category} onClick={() => setStep(2)}>
                   Tiếp tục <ArrowRight size={18} />
                 </button>
               </div>
@@ -803,6 +869,28 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                   <small>Ít nhất 5 ký tự</small>
                 </label>
 
+                {general && (
+                  <label className="m-field">Địa điểm
+                    <select value={locationStatus} onChange={(event) => {
+                      const value = event.target.value as typeof locationStatus
+                      setLocationStatus(value)
+                      if (value !== 'known') { setBuilding(''); setLocation('') }
+                    }}>
+                      <option value="unknown">Chưa rõ</option>
+                      <option value="known">Biết địa điểm</option>
+                      <option value="not_applicable">Không áp dụng</option>
+                    </select>
+                  </label>
+                )}
+                {general && locationStatus === 'known' && (
+                  <label className="m-field">Tòa nhà / khu vực
+                    <select value={building} onChange={event => setBuilding(event.target.value)}>
+                      <option value="">Chọn địa điểm</option>
+                      {catalogLocations.map(item => <option key={item.id} value={item.code}>{item.name}</option>)}
+                    </select>
+                  </label>
+                )}
+                {!general && (
                 <label className="m-field">
                   Tòa nhà / khu vực <b>*</b>
                   <input
@@ -813,6 +901,8 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                   />
                 </label>
 
+                )}
+                {(!general || locationStatus === 'known') && (
                 <label className="m-field">
                   Vị trí cụ thể
                   <input
@@ -822,6 +912,8 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                     placeholder="Tầng, phòng, khu vực…"
                   />
                 </label>
+
+                )}
 
                 <label className="m-field full">
                   Mô tả chi tiết <b>*</b>
@@ -847,7 +939,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
               </div>
 
               <div className="m-subform">
-                <h3>Thông tin bổ sung · {categoryInfo[category].label}</h3>
+                <h3>Thông tin bổ sung · {selectedCategoryLabel}</h3>
                 {category === 'water_leak' ? (
                   <div className="m-form-grid">
                     <label className="m-field">
@@ -923,7 +1015,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                       />
                     </label>
                   </div>
-                ) : (
+                ) : category === 'phishing' ? (
                   <div className="m-form-grid">
                     <label className="m-field">
                       Bạn đã tương tác thế nào?
@@ -962,6 +1054,18 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                       />
                     </label>
                   </div>
+                ) : (
+                  <div className="m-form-grid">
+                    <label className="m-field full">
+                      Ghi chú bổ sung cho nhóm {selectedCategoryLabel}
+                      <input
+                        value={extraNote}
+                        onChange={(event) => setExtraNote(event.target.value)}
+                        maxLength={200}
+                        placeholder="Thông tin chi tiết giúp bộ phận phụ trách tiếp nhận nhanh hơn (tùy chọn)"
+                      />
+                    </label>
+                  </div>
                 )}
               </div>
 
@@ -991,7 +1095,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
               <div className="m-review">
                 <div>
                   <span>Loại sự cố</span>
-                  <strong>{categoryInfo[category].label}</strong>
+                  <strong>{selectedCategoryLabel}</strong>
                 </div>
                 <div>
                   <span>Tiêu đề</span>
@@ -1444,7 +1548,7 @@ function ReporterDetail({
                   {feedback.info_requests.map((req) => (
                     <div className="m-feedback-card" key={req.id}>
                       <h4>
-                        {req.requested_by} ·{' '}
+                        {req.requested_by_name || 'Nhân viên xử lý'} ·{' '}
                         <span className={`m-status ${req.status === 'answered' ? 'resolved' : 'assigned'}`}>
                           <i />
                           {req.status === 'answered' ? 'Đã trả lời' : 'Cần bổ sung'}
