@@ -15,12 +15,14 @@ import type {
 import { INITIAL_MOCK_INCIDENTS, INITIAL_MOCK_HISTORY, INITIAL_MOCK_ATTACHMENTS } from './mock-incidents.ts'
 import { MOCK_USERS } from './mock-users.ts'
 import { ErrorPresets, createContractError } from './contract-errors.ts'
+import { adminCatalogAdapter } from '../api/admin-catalog-adapter.ts'
 
 export interface CreateIncidentInput {
   category: Category
   title: string
   description: string
   building: string
+  location_status?: 'known' | 'unknown' | 'not_applicable'
   location_detail?: string | null
   observed_at?: string | null
   answers: FormAnswers
@@ -73,7 +75,7 @@ class N6ContractMockApi {
     if (!input.description || input.description.trim().length < 20 || input.description.trim().length > 2000) {
       validationErrors.push({ field: 'description', reason: 'Mô tả phải từ 20 đến 2000 ký tự.' })
     }
-    if (!input.building || input.building.trim().length < 1 || input.building.trim().length > 120) {
+    if ((!input.location_status || input.location_status === 'known') && (!input.building.trim() || input.building.trim().length > 120)) {
       validationErrors.push({ field: 'building', reason: 'Tòa nhà là trường bắt buộc (1 - 120 ký tự).' })
     }
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey || '')) {
@@ -85,27 +87,34 @@ class N6ContractMockApi {
     if (input.observed_at != null && (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(input.observed_at) || !Number.isFinite(Date.parse(input.observed_at)) || Date.parse(input.observed_at) > Date.now())) {
       validationErrors.push({ field: 'observed_at', reason: 'Phải là thời gian UTC và không ở tương lai.' })
     }
-    const answerOptions: Record<Category, Record<string, string[] | 'boolean' | 'string'>> = {
+    const answerOptions: Record<string, Record<string, string[] | 'boolean' | 'string'>> = {
       water_leak: { leak_amount: ['small', 'large', 'unknown'], near_electricity: ['yes', 'no', 'unknown'], slip_risk: 'boolean' },
       electrical_hazard: { exposed_wire: ['yes', 'no', 'unknown'], smoke_or_sparks: ['yes', 'no', 'unknown'], equipment: 'string' },
       phishing: { interaction: ['none', 'clicked_link', 'entered_information', 'unknown'], channel: ['email', 'message', 'other'], sender_text: 'string' },
     }
     const schema = answerOptions[input.category]
-    if (!schema || !input.answers || typeof input.answers !== 'object' || Array.isArray(input.answers)) {
-      validationErrors.push({ field: 'answers', reason: 'Category hoặc answers không hợp lệ.' })
-    } else {
-      const answers = input.answers as unknown as Record<string, unknown>
-      for (const [field, option] of Object.entries(schema)) {
-        const value = answers[field]
-        const optional = option === 'boolean' || option === 'string'
-        if (value === undefined && optional) continue
-        if (value === null && optional) continue
-        const valid = Array.isArray(option) ? option.includes(value as string) : option === 'boolean' ? typeof value === 'boolean' : typeof value === 'string' && value.length <= (field === 'sender_text' ? 254 : 200)
-        if (!valid) validationErrors.push({ field: `answers.${field}`, reason: 'Giá trị không hợp lệ.' })
+    const dynamicCatalogCat = adminCatalogAdapter.getMockCategoryByCode(input.category)
+    if (schema) {
+      if (!input.answers || typeof input.answers !== 'object' || Array.isArray(input.answers)) {
+        validationErrors.push({ field: 'answers', reason: 'Category hoặc answers không hợp lệ.' })
+      } else {
+        const answers = input.answers as unknown as Record<string, unknown>
+        for (const [field, option] of Object.entries(schema)) {
+          const value = answers[field]
+          const optional = option === 'boolean' || option === 'string'
+          if (value === undefined && optional) continue
+          if (value === null && optional) continue
+          const valid = Array.isArray(option) ? option.includes(value as string) : option === 'boolean' ? typeof value === 'boolean' : typeof value === 'string' && value.length <= (field === 'sender_text' ? 254 : 200)
+          if (!valid) validationErrors.push({ field: `answers.${field}`, reason: 'Giá trị không hợp lệ.' })
+        }
+        for (const field of Object.keys(answers)) {
+          if (!(field in schema)) validationErrors.push({ field: `answers.${field}`, reason: 'Trường không thuộc schema.' })
+        }
       }
-      for (const field of Object.keys(answers)) {
-        if (!(field in schema)) validationErrors.push({ field: `answers.${field}`, reason: 'Trường không thuộc schema.' })
-      }
+    } else if (!dynamicCatalogCat || !dynamicCatalogCat.is_active) {
+      validationErrors.push({ field: 'category', reason: 'Danh mục không tồn tại hoặc đã bị vô hiệu hóa.' })
+    } else if (!input.answers || typeof input.answers !== 'object' || Array.isArray(input.answers)) {
+      validationErrors.push({ field: 'answers', reason: 'Answers phải là đối tượng JSON hợp lệ.' })
     }
 
     if (validationErrors.length > 0) {
@@ -138,7 +147,7 @@ class N6ContractMockApi {
       category: input.category,
       title: input.title.trim(),
       description: input.description.trim(),
-      building: input.building.trim(),
+      building: input.building.trim() || (input.location_status === 'not_applicable' ? 'Không áp dụng' : 'Chưa rõ'),
       location_detail: input.location_detail ? input.location_detail.trim() : null,
       observed_at: input.observed_at ?? null,
       answers: input.answers,
