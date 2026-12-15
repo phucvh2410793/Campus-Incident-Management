@@ -162,3 +162,8 @@ W12 hoàn tất các điều kiện nghiệm thu cuối cùng trước mốc 04/
 - `app/auth/seed_extension.py`: seed idempotent 8 danh mục, 8 địa điểm mẫu và handler hoạt động cho toàn bộ 4 phòng ban demo (`handler.safety@demo.invalid`, `handler.it@demo.invalid`, `handler.triage@demo.invalid`).
 - Kiểm thử tự động mới: `backend/tests/test_n1_nc9_session_and_catalog.py` và `backend/tests/test_n1_nc10_policies_and_seed.py`.
 
+
+
+### Mã danh mục và địa điểm dùng chung
+
+API quản trị dùng UUID để sửa từng mục. Khi gửi hoặc lọc báo cáo, frontend lấy trường `code` từ catalog và gửi qua `category_id` hoặc `location_id`. N2 dùng cùng hai bảng `incident_categories` và `locations`. Giữ mã ổn định khi đổi nhãn hoặc tắt một mục.
