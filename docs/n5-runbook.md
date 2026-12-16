@@ -496,3 +496,77 @@ published workflow. Restart n8n after publishing workflows with its CLI.
 
 - `GET /api/v1/inbox`, `GET /api/v1/inbox/unread-count`, `POST /api/v1/inbox/{id}/read`, `POST /api/v1/inbox/read-all`, and `GET /api/v1/inbox/{id}/open` are verified by `backend/tests/test_automation_inbox.py`.
 - Event evaluation (`POST /internal/events/{id}/evaluate`) and `POST /internal/inbox/dispatch` materialize deduplicated `(event_id, recipient_user_id)` inbox items without leaking evidence or private incident content and keep `is_read` decoupled from email delivery outcomes.
+
+---
+
+## 10. Bàn Giao Vận Hành Đầu-Cuối (N5-NC10)
+
+Mục này bổ sung quy trình chuẩn để bất kỳ thành viên nào khác có thể tự dựng lại, publish workflow, cấu hình credential ngoài Git, chạy worker có giám sát và kiểm chứng gửi email thật qua mailbox test cho các event mới (`incident.information_requested`, `incident.information_replied`, `incident.resolution_feedback`, `incident.commented`, `incident.supplemented`, `incident.state_changed`).
+
+### 10.1. Cấu hình Credential ngoài Git & Publish Workflow tự động
+
+Không commit bất kỳ token hay secret nào vào Git. Nạp token nội bộ qua biến môi trường hoặc file `.env` local (đã bị Git ignore), sau đó chạy script chuẩn hóa:
+
+```powershell
+# 1. Nạp service token cục bộ (khớp với CIM_INTERNAL_SERVICE_BEARER_TOKENS của Backend)
+$env:CIM_INTERNAL_SERVICE_BEARER_TOKENS = "replace-with-your-local-service-token"
+
+# 2. Tự động tạo credential 'CIM Internal Service Bearer' ngoài Git,
+#    import 4 workflow, publish 3 workflow nghiệp vụ và khởi động lại n8n
+.\scripts\setup-n5-n8n.ps1
+```
+
+Script tạo file credential tạm thời để chạy `n8n import:credentials`, sau đó xóa ngay file tạm ở cả máy host và container n8n. Các file JSON trong `workflows/` giữ nguyên `"active": false` và chỉ chứa tham chiếu tượng trưng.
+
+### 10.2. Chạy Outbox Worker Có Giám Sát (Supervised Mode + Heartbeat)
+
+Worker hỗ trợ chế độ giám sát (`--supervised`) với tự động khởi động lại theo bounded exponential backoff, tự động thu hồi lease hết hạn định kỳ và ghi file heartbeat JSON để kiểm tra sức khỏe tiến trình:
+
+```powershell
+# Cấu hình biến môi trường cục bộ (ngoài Git)
+$env:CIM_OUTBOX_WEBHOOK_URL = "http://localhost:5678/webhook/events"
+$env:CIM_WEBHOOK_HMAC_SECRET = "change-me-local-webhook-secret"
+$env:CIM_OUTBOX_HEARTBEAT_PATH = ".local/n5-worker-heartbeat.json"
+$env:CIM_OUTBOX_LEASE_REAP_INTERVAL_SECONDS = "60"
+
+# Khởi chạy worker có giám sát
+backend\.venv\Scripts\python.exe -m app.automation.run_worker --supervised
+
+# Trong cửa sổ khác, kiểm tra sức khỏe worker (exit code 0 = healthy, 1 = unhealthy/stale)
+backend\.venv\Scripts\python.exe -m app.automation.run_worker --healthcheck --heartbeat-file .local/n5-worker-heartbeat.json
+```
+
+### 10.3. Kiểm Email Thật Qua Mailbox Test (SMTP Capture Server) Cho Event Mới
+
+Để kiểm chứng gửi email thật qua giao thức SMTP mà không gửi ra hộp thư thực tế bên ngoài:
+
+1. Chạy một test SMTP sink cục bộ (ví dụ Mailpit cổng `1025`/`8025` hoặc bộ capture SMTP cục bộ tích hợp sẵn trong `scripts/verify-n5-nc10-e2e.py`).
+2. Cấu hình biến môi trường cho Backend:
+   ```powershell
+   $env:CIM_SMTP_HOST = "127.0.0.1"
+   $env:CIM_SMTP_PORT = "1025"
+   $env:CIM_SMTP_FROM = "notifications@demo.invalid"
+   ```
+3. Khi `POST /internal/events/{event_id}/evaluate` xử lý các event mới:
+   - `incident.information_requested` -> gửi email + inbox cho `reporter` (`/incidents/{id}`).
+   - `incident.information_replied` -> gửi email + inbox cho `assigned_handler` (hoặc `department_manager`) (`/staff/incidents/{id}`).
+   - `incident.resolution_feedback` -> gửi email + inbox cho `assigned_handler` (hoặc `department_manager`) (`/staff/incidents/{id}`).
+   - `incident.commented` (`visibility="public"`) -> gửi email + inbox đúng phía nhận (reporter hoặc staff); `visibility="internal"` chỉ tạo inbox staff và **tuyệt đối không gửi email cho reporter**.
+   - `incident.supplemented` -> gửi email + inbox cho `assigned_handler` (hoặc `department_manager`).
+   - `incident.state_changed` -> gửi email + inbox trạng thái công khai cho `reporter`.
+4. Khóa chống trùng `(event_id, kind, recipient_user_id)` ngăn gửi lặp khi replay. Nếu kết nối SMTP đứt giữa lệnh `DATA`, bản ghi được lưu `status="uncertain"` và **không bao giờ tự động retry mù**.
+
+### 10.4. Lệnh Chạy Nghiệm Thu Đầu-Cuối N5-NC10 (Một Lệnh Tái Lập)
+
+```powershell
+# 1. Chạy kịch bản E2E đầy đủ với SMTP test mailbox thật và xuất bằng chứng JSON
+backend\.venv\Scripts\python.exe scripts\verify-n5-nc10-e2e.py
+
+# 2. Chạy bộ kiểm thử tự động N5-NC10 (SMTP thật, inbox/link/quyền, n8n down/restart/retry/DLQ/uncertain, supervised worker)
+backend\.venv\Scripts\python.exe -m pytest -v backend\tests\test_automation_nc10_e2e.py
+
+# 3. Kiểm tra vệ sinh bàn giao workflow & secrets ngoài Git
+backend\.venv\Scripts\python.exe scripts\verify-n5-handover.py
+```
+
+Xem báo cáo kết quả nghiệm thu và bảng truy vết bằng chứng thực tế tại **[docs/n5-nc10-report.md](n5-nc10-report.md)**.

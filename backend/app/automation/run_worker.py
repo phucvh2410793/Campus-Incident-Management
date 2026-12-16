@@ -15,9 +15,14 @@ Configuration is read from the environment (see ``app.automation.config``):
 """
 
 import argparse
+import json
 import logging
 import sys
+import time
 import uuid
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
 
 from app.automation.config import OutboxSettings
 from app.automation.repository import NotificationRepository, OutboxRepository
@@ -30,6 +35,89 @@ logger = logging.getLogger(__name__)
 
 def build_worker(settings: OutboxSettings) -> OutboxWorkerStub:
     return OutboxWorkerStub.from_settings(session_factory=SessionLocal, settings=settings)
+
+
+def check_worker_heartbeat(
+    heartbeat_path: str | Path,
+    *,
+    max_age_seconds: float = 30.0,
+    now: datetime | None = None,
+) -> tuple[bool, dict[str, object]]:
+    """Inspect a supervised worker heartbeat file and evaluate liveness."""
+    path = Path(heartbeat_path)
+    if not path.exists():
+        return False, {"healthy": False, "reason": "heartbeat_missing", "path": str(path)}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return False, {"healthy": False, "reason": f"heartbeat_unreadable: {exc}"}
+
+    raw_ts = data.get("last_heartbeat_at")
+    status = data.get("status")
+    if not isinstance(raw_ts, str):
+        return False, {"healthy": False, "reason": "heartbeat_timestamp_missing", "data": data}
+
+    try:
+        ts = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=UTC)
+    except ValueError:
+        return False, {"healthy": False, "reason": "heartbeat_timestamp_invalid", "data": data}
+
+    current = now or datetime.now(UTC)
+    age_seconds = max(0.0, (current - ts.astimezone(UTC)).total_seconds())
+    healthy = status == "running" and age_seconds <= max_age_seconds
+    return healthy, {
+        "healthy": healthy,
+        "status": status,
+        "age_seconds": round(age_seconds, 3),
+        "max_age_seconds": max_age_seconds,
+        "worker_id": data.get("worker_id"),
+        "pid": data.get("pid"),
+        "restarts": data.get("restarts", 0),
+        "cycles": data.get("cycles", 0),
+        "processed": data.get("processed", 0),
+    }
+
+
+def run_supervised(
+    settings: OutboxSettings,
+    *,
+    max_cycles: int | None = None,
+    worker_builder=build_worker,
+    sleep=time.sleep,
+) -> int:
+    """Run the outbox worker under supervision with automatic bounded-backoff restarts."""
+    restarts = 0
+    while True:
+        worker = worker_builder(settings)
+        worker.write_heartbeat(status="running", restarts=restarts)
+        try:
+            worker.run_forever(
+                poll_interval_seconds=settings.poll_interval_seconds,
+                install_signal_handlers=True,
+                max_cycles=max_cycles,
+            )
+            return 0
+        except Exception as exc:  # noqa: BLE001 - supervisor restarts unexpected failures
+            restarts += 1
+            sanitized = sanitize_error_message(str(exc))
+            worker.write_heartbeat(status="restarting", restarts=restarts, last_error=sanitized)
+            logger.exception(
+                "Supervised outbox worker crashed (restart #%d): %s", restarts, sanitized
+            )
+            if settings.supervisor_max_restarts > 0 and restarts > settings.supervisor_max_restarts:
+                worker.write_heartbeat(status="failed", restarts=restarts, last_error=sanitized)
+                logger.error(
+                    "Supervised worker exceeded max restarts (%d); exiting",
+                    settings.supervisor_max_restarts,
+                )
+                return 1
+            backoff = min(
+                settings.supervisor_restart_backoff_seconds * (2 ** min(restarts - 1, 6)),
+                float(settings.max_backoff_seconds),
+            )
+            sleep(backoff)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -79,6 +167,23 @@ def main(argv: list[str] | None = None) -> int:
         "--check-sla",
         action="store_true",
         help="trigger one SLA deadline review cycle and report escalations",
+    )
+    # N5-NC10 Supervised worker & liveness healthcheck
+    parser.add_argument(
+        "--supervised",
+        action="store_true",
+        help="run worker under supervision with heartbeat file and bounded-backoff restarts",
+    )
+    parser.add_argument(
+        "--heartbeat-file",
+        type=str,
+        default=None,
+        help="path to JSON heartbeat file for supervised worker monitoring",
+    )
+    parser.add_argument(
+        "--healthcheck",
+        action="store_true",
+        help="verify supervised worker heartbeat freshness and exit 0 (healthy) or 1",
     )
     args = parser.parse_args(argv)
 
@@ -177,9 +282,33 @@ def main(argv: list[str] | None = None) -> int:
 
     # 2. Normal worker dispatch operations
     settings = OutboxSettings.from_env()
+    if args.heartbeat_file:
+        settings = replace(settings, heartbeat_path=args.heartbeat_file)
+
+    if args.healthcheck:
+        hb_path = settings.heartbeat_path
+        if not hb_path:
+            print(
+                json.dumps(
+                    {
+                        "healthy": False,
+                        "reason": "heartbeat_path_not_configured",
+                    }
+                )
+            )
+            return 1
+        healthy, report = check_worker_heartbeat(
+            hb_path, max_age_seconds=settings.heartbeat_max_age_seconds
+        )
+        print(json.dumps(report))
+        return 0 if healthy else 1
+
     if not settings.enabled:
         logger.warning("Outbox dispatching disabled via CIM_OUTBOX_DISPATCH_ENABLED")
         return 0
+
+    if args.supervised:
+        return run_supervised(settings, max_cycles=args.cycles)
 
     worker = build_worker(settings)
 

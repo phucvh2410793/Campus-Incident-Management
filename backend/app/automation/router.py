@@ -13,10 +13,16 @@ from app.automation.models import Notification, OutboxEvent
 from app.automation.notifications import (
     DemoEmailSender,
     build_assigned_notification,
+    build_information_replied_notification,
+    build_information_requested_notification,
     build_p1_alert_notification,
+    build_public_comment_notification,
     build_public_state_notification,
     build_reported_notification,
+    build_resolution_feedback_notification,
+    build_supplemented_notification,
     dispatch_notification_task,
+    resolve_activity_notification_emails,
 )
 from app.automation.publisher import get_event_publisher
 from app.automation.repository import NotificationRepository, OutboxRepository
@@ -140,7 +146,17 @@ class DispatchNotificationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     event_id: uuid.UUID
-    scenario: Literal["reported", "assigned", "p1", "public_state_updated"]
+    scenario: Literal[
+        "reported",
+        "assigned",
+        "p1",
+        "public_state_updated",
+        "public_comment_added",
+        "incident_supplemented",
+        "information_requested",
+        "information_replied",
+        "resolution_feedback",
+    ]
     recipient_user_id: uuid.UUID
     recipient_email: str = Field(min_length=3, max_length=255)
     incident_id: uuid.UUID
@@ -150,6 +166,7 @@ class DispatchNotificationRequest(BaseModel):
     reason: str | None = None
     new_state: str | None = None
     resolution_summary: str | None = None
+    recipient_portal: Literal["reporter", "staff"] = "reporter"
     frontend_base_url: str = "http://localhost:5173"
     simulate_outcome: Literal["sent", "failed", "uncertain"] | None = None
 
@@ -471,6 +488,42 @@ def evaluate_internal_event(
             rule_id="public-state-notification",
             rule_version=1,
             reason="Public status notification processed",
+            triage_required=incident.triage_required,
+            incident_version=incident.version,
+        )
+
+    if database_event and record.event_type in {
+        "incident.commented",
+        "incident.supplemented",
+        "incident.information_requested",
+        "incident.information_replied",
+        "incident.resolution_feedback",
+    }:
+        from app.incidents.models import Incident
+
+        incident = db.get(Incident, incident_id)
+        if incident is None:
+            raise HTTPException(status_code=404, detail="Incident not found")
+        activity_emails = resolve_activity_notification_emails(
+            db,
+            event_type=record.event_type,
+            incident=incident,
+            occurred_at=record.occurred_at,
+            metadata=record.payload if isinstance(record.payload, dict) else None,
+        )
+        for email in activity_emails:
+            dispatch_notification_task(db, event_id, email)
+        InboxService(db).materialize_outbox_event(record)
+        db.commit()
+        return EvaluateResponse(
+            incident_id=incident.id,
+            status=incident.status,
+            severity=incident.severity or "medium",
+            priority=(incident.priority or "p2").upper(),
+            department_id=incident.department_id or uuid.UUID(int=0),
+            rule_id="activity-notification",
+            rule_version=1,
+            reason=f"Activity notification processed ({record.event_type})",
             triage_required=incident.triage_required,
             incident_version=incident.version,
         )
@@ -832,6 +885,42 @@ def dispatch_test_notification_endpoint(
                 status_code=403,
                 detail="Public state notification recipient must be the incident reporter",
             )
+    elif payload.scenario == "public_comment_added":
+        email_obj = build_public_comment_notification(
+            incident_id=payload.incident_id,
+            recipient_user_id=payload.recipient_user_id,
+            recipient_email=payload.recipient_email,
+            recipient_portal=payload.recipient_portal,
+            frontend_base_url=payload.frontend_base_url,
+        )
+    elif payload.scenario == "incident_supplemented":
+        email_obj = build_supplemented_notification(
+            incident_id=payload.incident_id,
+            staff_user_id=payload.recipient_user_id,
+            staff_email=payload.recipient_email,
+            frontend_base_url=payload.frontend_base_url,
+        )
+    elif payload.scenario == "information_requested":
+        email_obj = build_information_requested_notification(
+            incident_id=payload.incident_id,
+            reporter_user_id=payload.recipient_user_id,
+            reporter_email=payload.recipient_email,
+            frontend_base_url=payload.frontend_base_url,
+        )
+    elif payload.scenario == "information_replied":
+        email_obj = build_information_replied_notification(
+            incident_id=payload.incident_id,
+            staff_user_id=payload.recipient_user_id,
+            staff_email=payload.recipient_email,
+            frontend_base_url=payload.frontend_base_url,
+        )
+    elif payload.scenario == "resolution_feedback":
+        email_obj = build_resolution_feedback_notification(
+            incident_id=payload.incident_id,
+            staff_user_id=payload.recipient_user_id,
+            staff_email=payload.recipient_email,
+            frontend_base_url=payload.frontend_base_url,
+        )
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

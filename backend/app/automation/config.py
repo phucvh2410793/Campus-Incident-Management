@@ -59,6 +59,11 @@ class OutboxSettings:
     poll_interval_seconds: float = 5.0
     worker_id: str | None = None
     enabled: bool = True
+    heartbeat_path: str | None = None
+    heartbeat_max_age_seconds: float = 30.0
+    lease_reap_interval_seconds: float = 60.0
+    supervisor_max_restarts: int = 0
+    supervisor_restart_backoff_seconds: float = 2.0
 
     @classmethod
     def from_env(cls) -> Self:
@@ -80,4 +85,11 @@ class OutboxSettings:
             poll_interval_seconds=_env_float("CIM_OUTBOX_POLL_INTERVAL_SECONDS", 5.0),
             worker_id=_env_str("CIM_OUTBOX_WORKER_ID"),
             enabled=_env_bool("CIM_OUTBOX_DISPATCH_ENABLED", True),
+            heartbeat_path=_env_str("CIM_OUTBOX_HEARTBEAT_PATH"),
+            heartbeat_max_age_seconds=_env_float("CIM_OUTBOX_HEARTBEAT_MAX_AGE_SECONDS", 30.0),
+            lease_reap_interval_seconds=_env_float("CIM_OUTBOX_LEASE_REAP_INTERVAL_SECONDS", 60.0),
+            supervisor_max_restarts=_env_int("CIM_OUTBOX_SUPERVISOR_MAX_RESTARTS", 0),
+            supervisor_restart_backoff_seconds=_env_float(
+                "CIM_OUTBOX_SUPERVISOR_RESTART_BACKOFF_SECONDS", 2.0
+            ),
         )
