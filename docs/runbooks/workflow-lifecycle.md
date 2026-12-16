@@ -2,7 +2,7 @@
 
 Hướng dẫn thao tác phân công, xử lý, mở lại và đọc lịch sử/audit của incident trong hệ thống Campus Incident Management. Tài liệu này đáp ứng mục W11 của mảng N4: người khác làm theo được và giải thích được lịch sử của một incident.
 
-Phạm vi: chỉ các thao tác vòng đời (assign, acknowledge, transitions, disposition, comment, xem lịch sử). Việc tạo incident thuộc về N2, phân loại/triage thuộc về N3, tài khoản và seed thuộc về N1 (xem [Tài khoản và PostgreSQL: seed, backup, restore](identity-and-database.md)).
+Phạm vi: các thao tác vòng đời (assign, acknowledge, transitions, disposition, comment, xem lịch sử) cùng yêu cầu bổ sung thông tin, phản hồi kết quả và đính chính vị trí. Việc tạo incident thuộc về N2, phân loại/triage thuộc về N3, tài khoản và seed thuộc về N1 (xem [Tài khoản và PostgreSQL: seed, backup, restore](identity-and-database.md)).
 
 ---
 
@@ -28,6 +28,8 @@ stateDiagram-v2
 ```
 
 Sơ đồ chỉ vẽ các cạnh hợp lệ. Bất kỳ chuyển đổi nào không có trong sơ đồ đều bị từ chối với 409 `invalid_transition`.
+
+Yêu cầu bổ sung thông tin, trả lời bổ sung, xác nhận kết quả và đính chính vị trí (mục 13) không làm đổi trạng thái nên không xuất hiện trong sơ đồ. Các thao tác này vẫn tăng version, ghi audit và gửi thông báo inbox cho bên còn lại trong cùng transaction. Việc đang chờ reporter trả lời được suy ra từ yêu cầu bổ sung đang mở, không phải một trạng thái thứ sáu.
 
 ---
 
@@ -61,7 +63,7 @@ Invoke-RestMethod -Uri "$base/incidents/<incident-id>" -Headers @{ Authorization
 - Cạnh chuyển đổi không hợp lệ → 409 `invalid_transition`.
 - Thiếu `resolution`/`reason` ở bước bắt buộc, hoặc body sai định dạng → 422 `validation_error`.
 - `resolved_at`/`closed_at` được ghi khi resolve/close và không bao giờ bị xóa khi return/reopen. Reopen không tạo deadline acknowledgment mới.
-- Chỉ lệnh assign tạo event outbox (`incident.assigned`). Acknowledge, transitions và disposition không tạo event nào.
+- Chỉ lệnh assign tạo event outbox (`incident.assigned`). Acknowledge, transitions và disposition không tạo event nào. Các thao tác ở mục 13 tạo thông báo inbox (`information_requested`, `information_replied`, `resolution_feedback`, `location_corrected`) trong cùng transaction với audit và version.
 - Mỗi lệnh ghi đều viết một bản ghi AuditLog (trạng thái và version trước/sau). Lệnh assign trả về `history_id` là ID của bản ghi assignment, không phải ID của status history.
 
 ---
@@ -181,11 +183,52 @@ Invoke-RestMethod -Uri "$base/incidents/<incident-id>/history" -Headers @{ Autho
 - Reporter chỉ thấy các mục công khai: comment nội bộ, lý do chuyển phòng ban và `handler_id` đều bị ẩn; các event phân công hiện với chi tiết rỗng. Reporter vẫn xem được file đính kèm của chính incident của mình.
 - `resolution` chỉ lưu trong StatusHistory, không lưu trên bảng incident — muốn xem nội dung xử lý thì đọc lịch sử, không đọc trực tiếp incident.
 - Lịch sử luôn có một event `incident.created` ở đầu, cho mọi người đọc có quyền xem incident.
-- AuditLog ghi lại trạng thái và version trước/sau của từng lệnh; xem trực tiếp trong database khi cần đối chiếu (bảng `audit_logs`).
+- AuditLog ghi lại trạng thái và version trước/sau của từng lệnh; xem trực tiếp trong database khi cần đối chiếu (bảng `audit_logs`). Đính chính vị trí ghi vị trí gốc trong `before` và vị trí mới kèm lý do trong `after`.
+- Yêu cầu bổ sung, câu trả lời và xác nhận kết quả đọc qua `GET /incidents/<incident-id>/feedback`. Timeline lịch sử hiện chưa hiện các event này; chúng nằm trong feedback view và AuditLog.
 
 ---
 
-## 13. Kiểm thử nghiệm thu mẫu
+## 13. Bổ sung thông tin, phản hồi kết quả và đính chính vị trí
+
+Ba thao tác này không đổi trạng thái incident. Mỗi thao tác bắt buộc `expected_version`, tăng version lên 1, ghi AuditLog và gửi thông báo inbox cho bên còn lại trong cùng transaction.
+
+### Yêu cầu bổ sung và trả lời hai chiều
+
+- Nhân viên có quyền xử lý gửi yêu cầu khi incident còn mở (chưa `resolved`/`closed`); reporter nhận thông báo inbox và incident xuất hiện trong hàng chờ `queue=awaiting_information` của nhân viên.
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "$base/incidents/<incident-id>/info-requests" -Headers @{ Authorization = "Bearer $token" } -ContentType "application/json" -Body '{"text": "Bạn cho biết thêm vị trí chính xác của vết rò nhé", "expected_version": 3}'
+```
+
+- Chỉ reporter chủ incident trả lời được, vào đúng `request_id` của yêu cầu; nhân viên tự trả lời yêu cầu của mình bị 403. Trả lời xong yêu cầu chuyển sang `answered` và nhân viên xử lý nhận thông báo inbox.
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "$base/incidents/<incident-id>/info-requests/<request-id>/reply" -Headers @{ Authorization = "Bearer $token" } -ContentType "application/json" -Body '{"text": "Vết rò ở trần hành lang tầng 2, gần phòng 205", "expected_version": 4}'
+```
+
+### Xác nhận kết quả xử lý
+
+- Khi incident ở `resolved`, reporter xác nhận `confirmed` nếu đã ổn, hoặc `disagreed` kèm lý do ít nhất 5 ký tự nếu chưa ổn. Mỗi lần resolve chỉ xác nhận được một lần; nhân viên xử lý nhận thông báo inbox `resolution_feedback`.
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "$base/incidents/<incident-id>/resolution-confirmation" -Headers @{ Authorization = "Bearer $token" } -ContentType "application/json" -Body '{"decision": "disagreed", "note": "Trần vẫn còn rò nước sau khi xử lý", "expected_version": 6}'
+```
+
+- Reporter không tự mở lại incident. Khi reporter chưa đồng ý, manager cùng phòng ban hoặc administrator dùng return (mục 8) hoặc reopen (mục 9) kèm `reason` để đưa incident về `in_progress`. Handler và reporter gọi các thao tác này đều bị 403.
+
+### Đính chính vị trí
+
+- Reporter chủ incident hoặc nhân viên có quyền xử lý đính chính `building` và `location_detail` kèm `reason` khi incident chưa `resolved`/`closed`. Vị trí gốc không bị mất: AuditLog giữ vị trí cũ trong `before`, vị trí mới và lý do trong `after`. Bên còn lại nhận thông báo inbox `location_corrected`; người thực hiện đính chính không nhận thông báo của chính mình.
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "$base/incidents/<incident-id>/location-correction" -Headers @{ Authorization = "Bearer $token" } -ContentType "application/json" -Body '{"building": "Tòa B", "location_detail": "Tầng 3, gần phòng 305", "reason": "Báo nhầm tòa nhà trong báo cáo gốc", "expected_version": 3}'
+```
+
+- Lỗi thường gặp: đính chính khi đã `resolved`/`closed` → 409 `invalid_transition`; người ngoài phạm vi → 404; `building` rỗng hoặc `reason` quá ngắn → 422; version cũ → 409 `version_conflict` và vị trí giữ nguyên.
+
+---
+
+## 14. Kiểm thử nghiệm thu mẫu
 
 Diễn tập sau chứng minh một người mới làm theo runbook được. Chuẩn bị một incident ở trạng thái `reported` (tạo theo hướng dẫn của N2), rồi đi hết luồng sau, kiểm tra version tăng 1 sau mỗi bước:
 
@@ -201,7 +244,7 @@ Diễn tập sau chứng minh một người mới làm theo runbook được. C
 
 ---
 
-## 14. Khắc phục sự cố thường gặp
+## 15. Khắc phục sự cố thường gặp
 
 | Triệu chứng | Nguyên nhân thường gặp | Cách xử lý |
 | --- | --- | --- |

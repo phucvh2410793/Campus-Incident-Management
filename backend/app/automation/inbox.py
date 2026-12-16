@@ -204,6 +204,7 @@ KIND_PRIORITY: dict[InboxNotificationKind, int] = {
     InboxNotificationKind.INFORMATION_REQUESTED: 25,
     InboxNotificationKind.INFORMATION_REPLIED: 25,
     InboxNotificationKind.RESOLUTION_FEEDBACK: 25,
+    InboxNotificationKind.LOCATION_CORRECTED: 25,
 }
 
 
@@ -373,6 +374,8 @@ def build_inbox_notification_payload(
         title, summary = "Người báo đã trả lời", "Mở hồ sơ để xem thông tin được bổ sung."
     elif kind == InboxNotificationKind.RESOLUTION_FEEDBACK:
         title, summary = "Phản hồi về kết quả xử lý", "Mở hồ sơ để xem phản hồi của người báo."
+    elif kind == InboxNotificationKind.LOCATION_CORRECTED:
+        title, summary = "Vị trí đã được đính chính", "Mở hồ sơ để xem vị trí mới."
     elif kind == InboxNotificationKind.INCIDENT_SUPPLEMENTED:
         title = f"[CIM] Bổ sung thông tin sự cố #{short_id}"
         summary = f"Người báo cáo vừa bổ sung thông tin mới cho sự cố #{short_id}."
@@ -545,6 +548,14 @@ def resolve_inbox_targets(
         )
         for recipient in ([handler] if handler is not None else managers):
             candidates.append((recipient, kind, recipient.role))
+
+    elif ev_type == EventType.LOCATION_CORRECTED:
+        if reporter is not None:
+            candidates.append((reporter, InboxNotificationKind.LOCATION_CORRECTED, "reporter"))
+        for recipient in ([handler] if handler is not None else managers):
+            candidates.append(
+                (recipient, InboxNotificationKind.LOCATION_CORRECTED, recipient.role)
+            )
 
     # Dedupe by recipient_user_id, keeping highest-priority kind per (event_id, user)
     best_by_user: dict[uuid.UUID, tuple[User, InboxNotificationKind, str]] = {}

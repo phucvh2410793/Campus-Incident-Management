@@ -131,6 +131,20 @@ class ConfirmationView(BaseModel):
     updated_at: datetime | None = None
 
 
+class LocationCorrectionInput(Input):
+    expected_version: int = Field(ge=1)
+    building: str = Field(min_length=1, max_length=120)
+    location_detail: str | None = Field(default=None, max_length=200)
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+class LocationView(BaseModel):
+    incident_id: UUID
+    building: str
+    location_detail: str | None
+    version: int
+
+
 class FeedbackView(BaseModel):
     incident_id: UUID
     info_requests: list[InfoView]
@@ -295,4 +309,58 @@ def confirm_resolution(
         f"resolution_{body.decision}",
         EventType.RESOLUTION_FEEDBACK,
     )
+    return result
+
+
+@router.post("/{incident_id}/location-correction", response_model=LocationView)
+def correct_location(
+    incident_id: UUID,
+    body: LocationCorrectionInput,
+    db: DbSession,
+    principal: CurrentPrincipal,
+    request_id: RequestId,
+):
+    incident = scoped_incident(db, principal, incident_id, version=body.expected_version)
+    is_reporter = str(incident.reporter_id) == principal.user_id
+    if not is_reporter and not IncidentPolicy().can_operate(principal, incident):
+        raise WorkflowViolation("forbidden", 403)
+    if incident.status in {"resolved", "closed"}:
+        raise WorkflowViolation("invalid_transition", 409)
+    before = {
+        "version": incident.version,
+        "building": incident.building,
+        "location_detail": incident.location_detail,
+    }
+    incident.building = body.building
+    incident.location_detail = body.location_detail
+    incident.version += 1
+    db.add(
+        AuditLog(
+            incident_id=incident.id,
+            actor_id=UUID(principal.user_id),
+            action="location_corrected",
+            request_id=request_id,
+            before=before,
+            after={
+                "version": incident.version,
+                "building": incident.building,
+                "location_detail": incident.location_detail,
+                "reason": body.reason,
+            },
+        )
+    )
+    InboxService(db).materialize_for_incident(
+        event_id=uuid4(),
+        event_type=EventType.LOCATION_CORRECTED,
+        incident=incident,
+        occurred_at=datetime.now(UTC),
+        metadata={"actor_id": principal.user_id},
+    )
+    result = LocationView(
+        incident_id=incident.id,
+        building=incident.building,
+        location_detail=incident.location_detail,
+        version=incident.version,
+    )
+    db.commit()
     return result
