@@ -3912,6 +3912,64 @@
         }
       }
     },
+    "/api/v1/incidents/{incident_id}/location-correction": {
+      "post": {
+        "tags": [
+          "reporter experience"
+        ],
+        "summary": "Correct Location",
+        "operationId": "correct_location_api_v1_incidents__incident_id__location_correction_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Incident Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationCorrectionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/incidents/{incident_id}/comments": {
       "get": {
         "tags": [
@@ -6375,6 +6433,7 @@
           "incident.information_requested",
           "incident.information_replied",
           "incident.resolution_feedback",
+          "incident.location_corrected",
           "sla.escalated"
         ],
         "title": "EventType",
@@ -6685,7 +6744,8 @@
           "incident_supplemented",
           "information_requested",
           "information_replied",
-          "resolution_feedback"
+          "resolution_feedback",
+          "location_corrected"
         ],
         "title": "InboxNotificationKind",
         "description": "Notification kinds surfaced in the personal web inbox (N5-NC9)."
@@ -7398,6 +7458,47 @@
         ],
         "title": "ListNotificationsResponse"
       },
+      "LocationCorrectionInput": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "building": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Building"
+          },
+          "location_detail": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Detail"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "building",
+          "reason"
+        ],
+        "title": "LocationCorrectionInput"
+      },
       "LocationCreate": {
         "properties": {
           "code": {
@@ -7538,6 +7639,42 @@
           "is_active"
         ],
         "title": "LocationSummary"
+      },
+      "LocationView": {
+        "properties": {
+          "incident_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Incident Id"
+          },
+          "building": {
+            "type": "string",
+            "title": "Building"
+          },
+          "location_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Detail"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "incident_id",
+          "building",
+          "location_detail",
+          "version"
+        ],
+        "title": "LocationView"
       },
       "LoginRequest": {
         "properties": {

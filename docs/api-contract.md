@@ -42,6 +42,7 @@ Xem [payload mẫu hợp lệ và sai cho N2-NC9](fixtures/n2-nc9-reports.json).
 | `POST /incidents/{id}/info-requests` | Nhân viên có quyền xử lý gửi `text` và `expected_version` khi hồ sơ còn mở. |
 | `POST /incidents/{id}/info-requests/{request_id}/reply` | Người tạo báo cáo gửi `text` và `expected_version` vào đúng yêu cầu. |
 | `POST /incidents/{id}/resolution-confirmation` | Người tạo báo cáo xác nhận `confirmed` hoặc `disagreed` cho lần xử lý hiện tại. Cần `expected_version` và lý do ít nhất 5 ký tự khi chưa đồng ý. |
+| `POST /incidents/{id}/location-correction` | Người tạo báo cáo hoặc nhân viên có quyền xử lý đính chính `building`, `location_detail` kèm `reason` và `expected_version` khi hồ sơ chưa resolved/closed. Vị trí gốc được giữ trong audit; bên còn lại nhận thông báo inbox `location_corrected`. |
 
 Các thao tác phản hồi cập nhật version, audit và inbox cùng transaction. Inbox chứa nội dung nhắc chung và liên kết tới hồ sơ. API kiểm quyền hồ sơ khi người nhận mở liên kết. Nhân viên dùng thêm `handler_id`, `reported_from`, `reported_to`, `queue=awaiting_information`, `queue=unassigned` hoặc `overdue=true` để lọc hàng đợi. Ngày lọc tính theo UTC và bao gồm ngày kết thúc.
 
