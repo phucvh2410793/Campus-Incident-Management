@@ -14,7 +14,7 @@ from app.admin.models import IncidentCategory, Location
 from app.auth.policy import IncidentPolicy, Principal
 from app.automation.publisher import OutboxEventPublisher
 from app.automation.schemas import EventType
-from app.incidents.experience_models import InformationRequest
+from app.incidents.experience_models import IncidentDraft, InformationRequest
 from app.incidents.models import IdempotencyRecord, Incident
 from app.incidents.schemas import (
     LEGACY_CATEGORIES,
@@ -151,8 +151,11 @@ def create_incident(
     key: UUID,
     payload: ReportCreateRequest,
     request_id: UUID,
+    draft_version: int | None = None,
 ) -> tuple[Incident, bool]:
     body = payload.model_dump(mode="json")
+    if draft_version is not None:
+        body = {"report": body, "draft_version": draft_version}
     fingerprint = hashlib.sha256(
         json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
@@ -183,6 +186,22 @@ def create_incident(
         if record is not None:
             db.delete(record)
             db.flush()
+
+        # The draft ID is the idempotency key for this submission. Lock the
+        # matching revision until the incident and outbox are committed.
+        if draft_version is not None:
+            draft = db.scalar(
+                select(IncidentDraft)
+                .where(
+                    IncidentDraft.owner_id == reporter_id,
+                    IncidentDraft.id == key,
+                    IncidentDraft.version == draft_version,
+                )
+                .with_for_update()
+            )
+            if draft is None:
+                raise WorkflowViolation("draft_conflict", 409)
+            db.delete(draft)
 
         general = isinstance(payload, GeneralReportCreate)
         category_id = payload.category_id if general else payload.category

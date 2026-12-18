@@ -133,7 +133,14 @@ def error_response(status_code: int, code: str, message: str, request_id: UUID, 
                 "in": "header",
                 "required": True,
                 "schema": {"type": "string", "format": "uuid"},
-            }
+            },
+            {
+                "name": "Draft-Version",
+                "in": "header",
+                "required": False,
+                "schema": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                "description": "Submit the current draft using its ID as Idempotency-Key",
+            },
         ],
     },
 )
@@ -153,6 +160,14 @@ async def post_incident(
         idempotency_key = UUID(key_text)
     except ValueError:
         return error_response(400, "bad_request", "Idempotency-Key must be a UUID", request_id)
+    draft_version = None
+    if "Draft-Version" in request.headers:
+        try:
+            draft_version = int(request.headers["Draft-Version"])
+            if not 1 <= draft_version <= 2147483647:
+                raise ValueError
+        except ValueError:
+            return error_response(422, "validation_error", "Invalid Draft-Version", request_id)
     if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
         return error_response(415, "unsupported_media_type", "JSON body required", request_id)
     try:
@@ -167,7 +182,13 @@ async def post_incident(
         return error_response(400, "bad_request", "Malformed JSON body", request_id)
     try:
         incident, created = await run_in_threadpool(
-            create_incident, db, UUID(principal.user_id), idempotency_key, payload, request_id
+            create_incident,
+            db,
+            UUID(principal.user_id),
+            idempotency_key,
+            payload,
+            request_id,
+            draft_version,
         )
     except IdempotencyKeyConflict:
         return error_response(

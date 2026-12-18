@@ -36,12 +36,15 @@ Xem [payload mẫu hợp lệ và sai cho N2-NC9](fixtures/n2-nc9-reports.json).
 | Endpoint | Quyền và hành vi |
 | --- | --- |
 | `GET /incidents/drafts/current` | Trả nháp của tài khoản đang đăng nhập. `404` nếu chưa có nháp. |
-| `PUT /incidents/drafts/current` | Gửi `payload` và `expected_version`. Dùng `null` khi tạo lần đầu. Trả `409 draft_conflict` nếu phiên khác đã cập nhật. |
-| `DELETE /incidents/drafts/current?expected_version=1` | Xóa nháp đúng phiên bản. `204` khi đã xóa hoặc không còn nháp. |
+| `PUT /incidents/drafts/current` | Gửi `payload` và `expected_version`. Dùng `null` khi tạo lần đầu. Khi cập nhật, gửi thêm `expected_id` là ID nháp đã tải. Trả `409 draft_conflict` nếu phiên khác đã cập nhật hoặc thay nháp. |
+| `DELETE /incidents/drafts/current?expected_version=1&expected_id=<uuid>` | Xóa nháp đúng ID và phiên bản. `204` khi đã xóa hoặc không còn nháp. |
+| `POST /incidents` từ bản nháp | Gửi payload báo cáo hoàn chỉnh, header `Idempotency-Key` bằng ID nháp và `Draft-Version` bằng version nháp. Backend tạo incident, lưu event và xóa đúng nháp trong cùng transaction. |
 | `GET /incidents/{id}/feedback` | Người có quyền xem hồ sơ đọc yêu cầu, câu trả lời và xác nhận kết quả. |
 | `POST /incidents/{id}/info-requests` | Nhân viên có quyền xử lý gửi `text` và `expected_version` khi hồ sơ còn mở. |
 | `POST /incidents/{id}/info-requests/{request_id}/reply` | Người tạo báo cáo gửi `text` và `expected_version` vào đúng yêu cầu. |
 | `POST /incidents/{id}/resolution-confirmation` | Người tạo báo cáo xác nhận `confirmed` hoặc `disagreed` cho lần xử lý hiện tại. Cần `expected_version` và lý do ít nhất 5 ký tự khi chưa đồng ý. |
+
+Retry với cùng ID nháp, version và payload trong 24 giờ trả lại incident đã tạo, ngay cả khi người dùng đã có nháp mới. Nếu nháp không còn đúng ID/version, trả `409 draft_conflict`. Các request tạo báo cáo thông thường không cần header `Draft-Version`.
 
 Các thao tác phản hồi cập nhật version, audit và inbox cùng transaction. Inbox chứa nội dung nhắc chung và liên kết tới hồ sơ. API kiểm quyền hồ sơ khi người nhận mở liên kết. Nhân viên dùng thêm `handler_id`, `reported_from`, `reported_to`, `queue=awaiting_information`, `queue=unassigned` hoặc `overdue=true` để lọc hàng đợi. Ngày lọc tính theo UTC và bao gồm ngày kết thúc.
 
