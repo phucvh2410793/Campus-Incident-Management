@@ -35,6 +35,7 @@ import { DEPARTMENTS } from '../mocks/mock-users.ts'
 import { mockN7StaffRoleApi } from '../mocks/n7-role-mock-api.ts'
 import { errorText } from '../App.tsx'
 import { AutomationPanel } from './AutomationPanel.tsx'
+import { ReporterInbox } from './ReporterInbox.tsx'
 import {
   CategoryIcon,
   ErrorState,
@@ -50,10 +51,18 @@ import {
 export function StaffWorkspace({
   page,
   user,
+  initialIncidentId,
+  onClearDeepLink,
+  onOpenIncident,
+  onUnreadChanged,
   onQueue,
 }: {
-  page: 'overview' | 'queue'
+  page: 'overview' | 'queue' | 'inbox'
   user: UserSummary
+  initialIncidentId?: string | null
+  onClearDeepLink?: () => void
+  onOpenIncident?: (incidentId: string, deepLink: string) => void
+  onUnreadChanged?: (count: number) => void
   onQueue: () => void
 }) {
   const [items, setItems] = useState<IncidentResponse[]>([])
@@ -73,6 +82,22 @@ export function StaffWorkspace({
   const [catalogCategories, setCatalogCategories] = useState<CatalogCategory[]>([])
   const [catalogDepartments, setCatalogDepartments] = useState<CatalogDepartment[]>([])
   const [adapterMode, setAdapterMode] = useState<AdapterMode>(() => staffApiAdapter.getMode())
+
+  useEffect(() => {
+    if (!initialIncidentId || page === 'inbox') return
+    let active = true
+    demoClient
+      .getIncidentDetail(initialIncidentId)
+      .then((detail) => {
+        if (active) setSelected(detail)
+      })
+      .catch(() => {
+        // Không tìm thấy hoặc ngoài phạm vi quyền sau chuyển bộ phận
+      })
+    return () => {
+      active = false
+    }
+  }, [initialIncidentId, page])
 
   const refresh = () => {
     setLoading(true)
@@ -169,6 +194,9 @@ export function StaffWorkspace({
   }, [catalogDepartments, user.role, user.department_id, adapterMode])
 
   const active = items.filter((item) => !['resolved', 'closed'].includes(item.status))
+  const unacknowledged = active.filter((item) => !item.acknowledged_at)
+  const overdueItems = active.filter((item) => mockN7StaffRoleApi.getSlaStatus(item).state === 'overdue')
+  const awaitingTriageOrInfo = active.filter((item) => item.triage_required || item.status === 'reported')
   const urgent = active.filter(
     (item) =>
       item.priority === 'p1' ||
@@ -182,6 +210,17 @@ export function StaffWorkspace({
       `${item.title} ${item.id} ${item.building}`.toLowerCase().includes(search.toLowerCase())
   )
 
+  if (page === 'inbox') {
+    return (
+      <ReporterInbox
+        onOpenIncident={(incidentId, deepLink) => {
+          onOpenIncident?.(incidentId, deepLink)
+        }}
+        onUnreadChanged={onUnreadChanged}
+      />
+    )
+  }
+
   return (
     <>
       <section className="m-page-heading">
@@ -190,8 +229,8 @@ export function StaffWorkspace({
           <h1>{page === 'overview' ? 'Tổng quan vận hành' : 'Hàng đợi sự cố'}</h1>
           <p>
             {page === 'overview'
-              ? 'Nắm tình hình, giám sát hạn SLA và ưu tiên những việc khẩn cấp.'
-              : 'Tìm, lọc và mở từng sự cố để xử lý theo quy trình nghiệp vụ.'}
+              ? `Kỳ dữ liệu: Toàn bộ hồ sơ đang mở trong phạm vi quyền hạn · Nguồn: ${adapterMode === 'real' ? 'API Thật (DB)' : 'Mock Adapter'}.`
+              : 'Tìm, lọc theo danh mục/bộ phận/người xử lý/ngày và mở từng sự cố để xử lý.'}
           </p>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
@@ -231,27 +270,27 @@ export function StaffWorkspace({
         <>
           <section className="m-metrics four">
             <Metric
-              label="Tổng sự cố"
-              value={items.length}
-              note="Trong phạm vi quyền hạn"
+              label="Chưa tiếp nhận"
+              value={unacknowledged.length}
+              note={`Trong tổng ${items.length} hồ sơ thuộc phạm vi`}
               icon={FileText}
             />
             <Metric
-              label="Cần chú ý"
-              value={urgent.length}
-              note="Khẩn cấp, quá hạn hoặc chờ phân loại"
+              label="Chờ phân loại / bổ sung"
+              value={awaitingTriageOrInfo.length}
+              note="Cần phân loại hoặc chờ phản hồi"
               icon={AlertCircle}
             />
             <Metric
-              label="Đang xử lý"
-              value={working.length}
-              note="Đã tiếp nhận xử lý"
+              label="Quá hạn SLA"
+              value={overdueItems.length}
+              note="Vượt hạn tiếp nhận chưa acknowledge"
               icon={Clock3}
             />
             <Metric
-              label="Hoàn tất"
-              value={items.filter((item) => ['resolved', 'closed'].includes(item.status)).length}
-              note="Đã giải quyết hoặc đóng"
+              label="Đang xử lý / Hoàn tất"
+              value={working.length}
+              note={`${items.filter((item) => ['resolved', 'closed'].includes(item.status)).length} đã giải quyết hoặc đóng`}
               icon={CheckCircle2}
             />
           </section>
@@ -426,9 +465,13 @@ export function StaffWorkspace({
         <StaffDetail
           item={selected}
           user={user}
-          onClose={() => setSelected(null)}
+          onClose={() => {
+            setSelected(null)
+            onClearDeepLink?.()
+          }}
           onChanged={() => {
             setSelected(null)
+            onClearDeepLink?.()
             refresh()
           }}
         />
@@ -445,6 +488,7 @@ type Action =
   | 'close'
   | 'reopen'
   | 'disposition'
+  | 'correct_location'
 
 function ActionChoice({ label, onClick }: { label: string; onClick: () => void }) {
   return (
@@ -492,6 +536,8 @@ function StaffDetail({
   const [priority, setPriority] = useState<'p1' | 'p2' | 'p3'>(item.priority || 'p2')
   const [disposition, setDisposition] = useState<'invalid' | 'duplicate'>('invalid')
   const [duplicateId, setDuplicateId] = useState('')
+  const [correctBuilding, setCorrectBuilding] = useState(item.building || '')
+  const [correctLocationDetail, setCorrectLocationDetail] = useState(item.location_detail || '')
   const [comment, setComment] = useState('')
   const [visibility, setVisibility] = useState<'public' | 'internal'>('public')
 
@@ -630,6 +676,13 @@ function StaffDetail({
       } else if (action === 'reopen') {
         await demoClient.reopenIncident(detail.id, {
           expected_version: version,
+          reason: reason.trim(),
+        })
+      } else if (action === 'correct_location') {
+        await demoClient.correctIncidentLocation(detail.id, {
+          expected_version: version,
+          building: correctBuilding.trim(),
+          location_detail: correctLocationDetail.trim() || null,
           reason: reason.trim(),
         })
       } else {
@@ -782,6 +835,30 @@ function StaffDetail({
                       ? 'Cao (2 giờ)'
                       : 'Tiêu chuẩn (8 giờ)'}
                   </strong>
+                </div>
+                <div>
+                  <span>Người đang chờ hành động</span>
+                  <strong>
+                    {feedback?.info_requests.some((r) => r.status === 'open')
+                      ? 'Người báo cáo (cần bổ sung thông tin)'
+                      : detail.triage_required
+                      ? 'Quản lý (phân loại thủ công)'
+                      : detail.status === 'assigned'
+                      ? 'Nhân viên xử lý (xác nhận tiếp nhận)'
+                      : detail.status === 'in_progress'
+                      ? 'Nhân viên xử lý (hoàn tất khắc phục)'
+                      : detail.status === 'resolved'
+                      ? 'Người báo cáo xác nhận / Quản lý đóng hồ sơ'
+                      : 'Đã hoàn tất'}
+                  </strong>
+                </div>
+                <div>
+                  <span>Hạn SLA tiếp nhận</span>
+                  <strong>{formatDate(detail.acknowledgment_deadline_at)}</strong>
+                </div>
+                <div>
+                  <span>Lý do phân loại / Triage</span>
+                  <strong>{detail.rule_evaluation?.reason || (detail.triage_required ? 'Chờ đánh giá thủ công theo quy tắc N3' : 'Phân loại theo quy tắc hệ thống')}</strong>
                 </div>
                 <div>
                   <span>Phiên bản dữ liệu</span>
@@ -956,6 +1033,17 @@ function StaffDetail({
                   !detail.triage_required && (
                     <ActionChoice label="Điều chỉnh độ ưu tiên" onClick={() => setAction('priority')} />
                   )}
+                {!['resolved', 'closed'].includes(detail.status) &&
+                  (manager || detail.assigned_handler_id === user.id) && (
+                    <ActionChoice
+                      label="Đính chính vị trí sự cố"
+                      onClick={() => {
+                        setCorrectBuilding(detail.building || '')
+                        setCorrectLocationDetail(detail.location_detail || '')
+                        setAction('correct_location')
+                      }}
+                    />
+                  )}
                 {manager && detail.status !== 'closed' && (
                   <ActionChoice
                     label="Đánh dấu trùng / không hợp lệ (Disposition)"
@@ -978,6 +1066,7 @@ function StaffDetail({
                             close: 'Đóng sự cố',
                             reopen: 'Mở lại sự cố',
                             disposition: 'Kết thúc hồ sơ (Disposition)',
+                            correct_location: 'Đính chính vị trí sự cố',
                           } as Record<Action, string>
                         )[action]
                       }
@@ -1077,6 +1166,27 @@ function StaffDetail({
                           />
                         </label>
                       )}
+                    </>
+                  )}
+
+                  {action === 'correct_location' && (
+                    <>
+                      <label className="m-field">
+                        Tòa nhà / khu vực mới <b>*</b>
+                        <input
+                          value={correctBuilding}
+                          onChange={(event) => setCorrectBuilding(event.target.value)}
+                          placeholder="Ví dụ: Tòa nhà A2"
+                        />
+                      </label>
+                      <label className="m-field">
+                        Vị trí chi tiết mới
+                        <input
+                          value={correctLocationDetail}
+                          onChange={(event) => setCorrectLocationDetail(event.target.value)}
+                          placeholder="Ví dụ: Phòng A2-205"
+                        />
+                      </label>
                     </>
                   )}
 

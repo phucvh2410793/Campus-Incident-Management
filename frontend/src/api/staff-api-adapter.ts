@@ -27,6 +27,7 @@ import {
 } from '../mocks/n7-role-mock-api.ts'
 import { DEPARTMENTS, MOCK_USERS } from '../mocks/mock-users.ts'
 import { adminCatalogAdapter } from './admin-catalog-adapter.ts'
+import { reporterExperienceAdapter } from './reporter-experience-adapter.ts'
 import {
   mockAutomationOutboxApi,
   type OutboxEventMock,
@@ -70,6 +71,20 @@ export interface StaffQueueParams {
   tab?: string
   cursor?: string
   limit?: number
+}
+
+export interface LocationCorrectionInput {
+  expected_version: number
+  building: string
+  location_detail: string | null
+  reason: string
+}
+
+export interface LocationCorrectionResult {
+  incident_id: string
+  building: string
+  location_detail: string | null
+  version: number
 }
 
 export interface PaginatedResult<T> {
@@ -696,6 +711,128 @@ class StaffApiAdapter {
     }
 
     return mockAutomationOutboxApi.retryOutboxEvent(eventId, reason, actor)
+  }
+
+  /**
+   * 15. YÊU CẦU BỔ SUNG THÔNG TIN (N4 POST /api/v1/incidents/:id/info-requests)
+   */
+  async requestInformation(
+    id: string,
+    input: { expected_version: number; text: string },
+    actor: UserSummary
+  ): Promise<{ id: string; incident_id: string; prompt: string; status: 'open' }> {
+    if (actor.role === 'reporter') {
+      throw {
+        error: {
+          code: 'forbidden',
+          message: 'Chỉ nhân viên hoặc quản lý mới có quyền gửi yêu cầu bổ sung thông tin.',
+          status: 403,
+        },
+      }
+    }
+    if (!input.text || input.text.trim().length < 3) {
+      throw {
+        error: {
+          code: 'validation_error',
+          message: 'Nội dung yêu cầu bổ sung phải có ít nhất 3 ký tự.',
+          status: 422,
+        },
+      }
+    }
+    if (this.mode === 'real') {
+      const res = await fetch(`${this.baseUrl}/incidents/${id}/info-requests`, {
+        method: 'POST',
+        headers: this.authHeaders(),
+        body: JSON.stringify({
+          expected_version: input.expected_version,
+          text: input.text.trim(),
+        }),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      return await res.json()
+    }
+
+    // Mock mode: kiểm tra quyền & version qua detail
+    const current = await mockN7StaffRoleApi.getIncidentDetail(id, actor)
+    if (current.version !== input.expected_version) {
+      throw {
+        error: {
+          code: 'version_conflict',
+          message: `Xung đột phiên bản (409): Hồ sơ đang ở v${current.version}, không khớp v${input.expected_version}.`,
+          status: 409,
+        },
+      }
+    }
+    const created = reporterExperienceAdapter.addMockInfoRequest(id, input.text.trim(), actor.display_name)
+    return { id: created.id, incident_id: id, prompt: created.prompt, status: 'open' }
+  }
+
+  /**
+   * 16. ĐÍNH CHÍNH VỊ TRÍ SỰ CỐ (N4 POST /api/v1/incidents/:id/location-correction)
+   */
+  async correctLocation(
+    id: string,
+    input: LocationCorrectionInput,
+    actor: UserSummary
+  ): Promise<LocationCorrectionResult> {
+    if (!input.building.trim() || input.reason.trim().length < 5) {
+      throw {
+        error: {
+          code: 'validation_error',
+          message: 'Tòa nhà và lý do đính chính (tối thiểu 5 ký tự) là bắt buộc.',
+          status: 422,
+        },
+      }
+    }
+    if (this.mode === 'real') {
+      const res = await fetch(`${this.baseUrl}/incidents/${id}/location-correction`, {
+        method: 'POST',
+        headers: this.authHeaders(),
+        body: JSON.stringify({
+          expected_version: input.expected_version,
+          building: input.building.trim(),
+          location_detail: input.location_detail?.trim() || null,
+          reason: input.reason.trim(),
+        }),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      return await res.json()
+    }
+
+    const current = await mockN7StaffRoleApi.getIncidentDetail(id, actor)
+    if (['resolved', 'closed'].includes(current.status)) {
+      throw {
+        error: {
+          code: 'invalid_transition',
+          message: 'Không thể đính chính vị trí khi sự cố đã giải quyết hoặc đã đóng.',
+          status: 409,
+        },
+      }
+    }
+    if (current.version !== input.expected_version) {
+      throw {
+        error: {
+          code: 'version_conflict',
+          message: `Xung đột phiên bản (409): Hồ sơ đang ở v${current.version}, không khớp v${input.expected_version}.`,
+          status: 409,
+        },
+      }
+    }
+    await mockN7StaffRoleApi.addComment(
+      id,
+      {
+        body: `[Đính chính vị trí] ${input.building.trim()}${input.location_detail ? ` · ${input.location_detail.trim()}` : ''} — Lý do: ${input.reason.trim()}`,
+        visibility: 'public',
+        expected_version: input.expected_version,
+      },
+      actor
+    )
+    return {
+      incident_id: id,
+      building: input.building.trim(),
+      location_detail: input.location_detail?.trim() || null,
+      version: current.version + 1,
+    }
   }
 
   /**
