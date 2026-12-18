@@ -6,7 +6,7 @@ import {
   type PriorityInput,
   type DispositionInput,
 } from '../mocks/n7-role-mock-api.ts'
-import { staffApiAdapter, type AdapterMode, type StaffQueueParams } from './staff-api-adapter.ts'
+import { staffApiAdapter, type AdapterMode, type LocationCorrectionInput, type StaffQueueParams } from './staff-api-adapter.ts'
 import { reporterApiAdapter, type ReporterAdapterMode } from './reporter-api-adapter.ts'
 import {
   adminCatalogAdapter,
@@ -337,6 +337,17 @@ export const demoClient = {
   ): Promise<IncidentResponse> {
     if (!session) throw new Error('Yêu cầu đăng nhập trước khi xử lý kết thúc hồ sơ (Disposition).')
     return staffApiAdapter.dispositionIncident(id, input, session.user)
+  },
+
+  // N7-NC10-01: Yêu cầu bổ sung thông tin & Đính chính vị trí (N4)
+  async requestIncidentInfo(id: string, input: { expected_version: number; text: string }) {
+    if (!session) throw new Error('Yêu cầu đăng nhập trước khi gửi yêu cầu bổ sung.')
+    return staffApiAdapter.requestInformation(id, input, session.user)
+  },
+
+  async correctIncidentLocation(id: string, input: LocationCorrectionInput) {
+    if (!session) throw new Error('Yêu cầu đăng nhập trước khi đính chính vị trí.')
+    return staffApiAdapter.correctLocation(id, input, session.user)
   },
 
   // N7-W10 / N7-W11: Automation Outbox & Reset dữ liệu demo
