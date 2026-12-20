@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.automation.publisher import OutboxEventPublisher
@@ -9,13 +9,15 @@ from app.automation.schemas import EventType
 from app.incidents.models import Incident
 from app.sla.clock import require_utc
 from app.sla.models import Escalation
-from app.sla.policy import calculate_deadline
+from app.sla.policy import calculate_deadline, calculate_review_deadline
 
 ESCALATION_REASON = "Acknowledgement SLA exceeded"
+REVIEW_ESCALATION_REASON = "Manual triage review SLA exceeded"
+REVIEW_ESCALATION_PRIORITY = "review"
 
 
 class SlaEscalationService:
-    """Atomically create acknowledgement SLA escalations."""
+    """Atomically create acknowledgement and manual-triage review SLA escalations."""
 
     def __init__(self, db: Session) -> None:
         self.db = db
@@ -24,11 +26,12 @@ class SlaEscalationService:
         checked_at = require_utc(now or datetime.now(UTC))
         request_id = uuid.uuid4()
 
+        # Deadlines are intentionally not paused while awaiting additional information.
         candidate_ids = self.db.scalars(
             select(Incident.id)
             .where(
                 Incident.status.in_(("reported", "assigned")),
-                Incident.priority.is_not(None),
+                or_(Incident.priority.is_not(None), Incident.triage_required.is_(True)),
                 Incident.acknowledged_at.is_(None),
                 Incident.resolved_at.is_(None),
                 Incident.closed_at.is_(None),
@@ -58,21 +61,26 @@ class SlaEscalationService:
                 or incident.acknowledged_at is not None
                 or incident.resolved_at is not None
                 or incident.closed_at is not None
-                or incident.priority is None
+                or (incident.priority is None and not incident.triage_required)
             ):
                 continue
 
-            # W7 currently defines one acknowledgement escalation level.
+            # Currently one escalation level per incident.
             # Do not create another record when a scheduled job is retried.
             if incident.escalation_level >= 1:
                 continue
 
-            deadline = incident.acknowledgment_deadline_at
-            if deadline is None:
-                deadline = calculate_deadline(
+            if incident.priority is not None:
+                deadline = incident.acknowledgment_deadline_at or calculate_deadline(
                     incident.reported_at,
                     incident.priority,
                 )
+                escalation_priority = incident.priority
+                reason = ESCALATION_REASON
+            else:
+                deadline = calculate_review_deadline(incident.reported_at, incident.category)
+                escalation_priority = REVIEW_ESCALATION_PRIORITY
+                reason = REVIEW_ESCALATION_REASON
 
             deadline = require_utc(deadline)
 
@@ -93,10 +101,10 @@ class SlaEscalationService:
                 Escalation(
                     incident_id=incident.id,
                     level=1,
-                    priority=incident.priority,
+                    priority=escalation_priority,
                     deadline_at=deadline,
                     escalated_at=checked_at,
-                    reason=ESCALATION_REASON,
+                    reason=reason,
                 )
             )
 
