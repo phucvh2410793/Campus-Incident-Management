@@ -158,12 +158,23 @@ def get_history(
 
     # Query only a page from each source. A status change and an assignment may
     # have the same version; they remain two distinct timeline events.
-    sources = (IncidentSupplement, Assignment, StatusHistory, Comment)
+    sources = (IncidentSupplement, Assignment, StatusHistory, Comment, AuditLog)
     records = []
     for model in sources:
         query = select(model).where(model.incident_id == incident_id)
         if model in {StatusHistory, Comment} and not staff:
             query = query.where(model.visibility == "public")
+        if model is AuditLog:
+            query = query.where(
+                AuditLog.action.in_(
+                    (
+                        "information_requested",
+                        "information_replied",
+                        "resolution_confirmed",
+                        "resolution_disagreed",
+                    )
+                )
+            )
         if boundary is not None:
             query = query.where(
                 (model.created_at < boundary[0])
@@ -195,6 +206,9 @@ def get_history(
                 record.visibility,
                 {"body": escape(record.body, quote=True)},
             )
+        elif isinstance(record, AuditLog):
+            action, visibility = f"incident.{record.action}", "public"
+            details = {"version": record.after.get("version")}
         else:
             action, visibility = "incident.status_changed", record.visibility
             details = {"from_status": record.from_status, "to_status": record.to_status}

@@ -1,5 +1,11 @@
 # Kiểm thử bản nâng cấp Campus Incident Management
 
+## Nghiệm thu N2-NC10
+
+Ngày 18/12/2026: 732 test backend đạt trên PostgreSQL thử nghiệm. Kiểm thử draft bao gồm khôi phục nội dung, tạo nháp thay thế, xung đột ID/version, gửi lại cùng request, hai request đồng thời và rollback khi lưu outbox thất bại. Hồi quy API danh mục, bảng incident, evidence, lịch sử công khai và phân quyền cũng đạt.
+
+Frontend build và bộ test tự động đạt. Thử trên Chrome kích thước điện thoại với API thật: nhập báo cáo mất thẻ, lưu nháp, tải lại, gửi nháp kèm ảnh, gửi lại đúng request và nhận cùng incident ID, kiểm tra nháp đã bị xóa, mở hồ sơ từ inbox và trả lời yêu cầu bổ sung. Lỗi session và kết nối được thử trên môi trường demo.
+
 ## Chuẩn bị
 
 Chạy migration từ bản `main` trước khi ghép các nhánh nâng cấp. Chuỗi mới kết thúc ở `nc10_reporter_experience`. Nếu đã chạy migration của một nhánh thử nghiệm riêng, dùng database thử nghiệm mới để nghiệm thu bản ghép.
