@@ -24,6 +24,7 @@ import {
   reporterExperienceAdapter,
   type DraftPayload,
 } from './reporter-experience-adapter.ts'
+import { clearLocalDraft } from './local-draft-storage.ts'
 import {
   type CreateIncidentInput,
   type MockAttachmentInput,
@@ -168,7 +169,9 @@ export const demoClient = {
 
   async logout(): Promise<void> {
     const token = session?.accessToken
+    const previousUserId = session?.user.id
     session = null
+    clearLocalDraft(previousUserId)
     staffApiAdapter.setBearerToken(null)
     reporterApiAdapter.setBearerToken(null)
     adminCatalogAdapter.setBearerToken(null)

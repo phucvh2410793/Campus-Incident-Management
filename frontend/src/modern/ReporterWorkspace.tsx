@@ -31,6 +31,11 @@ import type {
   ReporterFeedbackState,
   ServerDraft,
 } from '../api/reporter-experience-adapter.ts'
+import {
+  clearLocalDraft,
+  loadLocalDraft,
+  saveLocalDraft,
+} from '../api/local-draft-storage.ts'
 import { ReporterInbox } from './ReporterInbox.tsx'
 import type {
   Category,
@@ -47,6 +52,7 @@ export const categoryInfo: Record<string, { label: string; icon: typeof Droplets
   water_leak: { label: 'Rò rỉ nước', icon: Droplets, description: 'Đường ống, ngập nước, khu vực trơn trượt' },
   electrical_hazard: { label: 'Nguy hiểm điện', icon: Zap, description: 'Dây điện, ổ cắm, khói hoặc tia lửa' },
   phishing: { label: 'Lừa đảo trực tuyến', icon: ShieldCheck, description: 'Email, tin nhắn hoặc đường dẫn giả mạo' },
+  other_unknown: { label: 'Vấn đề khác / Chưa rõ', icon: FileText, description: 'Phản ánh khác, góp ý hoặc sự cố chưa xác định rõ nhóm' },
 }
 
 export const statusInfo: Record<Status, string> = {
@@ -540,11 +546,14 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
   const [draftNotice, setDraftNotice] = useState('')
   const [draftConflict, setDraftConflict] = useState<{ message: string; latest?: ServerDraft } | null>(null)
 
-  const applyDraft = (draft: ServerDraft) => {
-    const p = draft.payload
+  const currentUserId = demoClient.currentSession()?.user.id || null
+  const [localDraftSavedAt, setLocalDraftSavedAt] = useState<string | null>(null)
+  const localHydrated = useRef(false)
+
+  const applyDraftPayload = (p: DraftPayload) => {
     setCategory(p.category || '')
     setLocationStatus(p.location_status ?? 'unknown')
-    const fields = p.answers
+    const fields = p.answers || {}
     setLeakAmount(fields.leak_amount === 'small' || fields.leak_amount === 'large' ? fields.leak_amount : 'unknown')
     setNearElectricity(fields.near_electricity === 'yes' || fields.near_electricity === 'no' ? fields.near_electricity : 'unknown')
     setSlipRisk(fields.slip_risk === true)
@@ -560,6 +569,10 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     setLocation(p.location_detail || '')
     setDescription(p.description || '')
     setObserved(p.observed_at || '')
+  }
+
+  const applyDraft = (draft: ServerDraft) => {
+    applyDraftPayload(draft.payload)
     setDraftVersion(draft.version)
     setDraftId(draft.id)
     setDraftUpdatedAt(draft.updated_at)
@@ -570,17 +583,32 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     demoClient
       .getReporterDraft()
       .then((draft) => {
-        if (active && draft) {
+        if (!active) return
+        if (draft) {
           applyDraft(draft)
+        } else if (currentUserId) {
+          const local = loadLocalDraft(currentUserId)
+          if (local) {
+            applyDraftPayload(local.payload)
+            setLocalDraftSavedAt(local.saved_at)
+          }
         }
+        localHydrated.current = true
       })
       .catch(() => {
-        // Không có nháp hoặc chưa kết nối server draft
+        if (active && currentUserId) {
+          const local = loadLocalDraft(currentUserId)
+          if (local) {
+            applyDraftPayload(local.payload)
+            setLocalDraftSavedAt(local.saved_at)
+          }
+        }
+        localHydrated.current = true
       })
     return () => {
       active = false
     }
-  }, [])
+  }, [currentUserId])
 
   useEffect(() => {
     let active = true
@@ -646,11 +674,13 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     setDraftBusy(true)
     try {
       await demoClient.deleteReporterDraft(draftVersion ?? undefined, draftId ?? undefined)
+      clearLocalDraft(currentUserId)
       setDraftVersion(null)
       setDraftId(null)
       setDraftUpdatedAt(null)
+      setLocalDraftSavedAt(null)
       setDraftConflict(null)
-      setDraftNotice('Đã xóa bản nháp trên máy chủ.')
+      setDraftNotice('Đã xóa bản nháp trên máy chủ và bộ nhớ cục bộ.')
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -704,6 +734,42 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
       ? { additional_note: extraNote.trim() }
       : {}
 
+  useEffect(() => {
+    if (!localHydrated.current || !currentUserId || created) return
+    if (!category && !title.trim() && !description.trim() && !building.trim()) return
+    const saved = saveLocalDraft(currentUserId, {
+      category,
+      title,
+      building,
+      location_status: locationStatus,
+      location_detail: location,
+      description,
+      observed_at: observed,
+      answers: answers as unknown as Record<string, unknown>,
+    })
+    setLocalDraftSavedAt(saved.saved_at)
+  }, [
+    currentUserId,
+    created,
+    category,
+    title,
+    building,
+    locationStatus,
+    location,
+    description,
+    observed,
+    leakAmount,
+    nearElectricity,
+    slipRisk,
+    wire,
+    smoke,
+    equipment,
+    interaction,
+    channel,
+    sender,
+    extraNote,
+  ])
+
   const submit = async () => {
     if (!valid || saving || created || draftBusy) return
     setSaving(true)
@@ -729,6 +795,8 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
       if (draftVersion !== null && reporterApiAdapter.getMode() === 'mock') {
         await demoClient.deleteReporterDraft(draftVersion, draftId ?? undefined)
       }
+      clearLocalDraft(currentUserId)
+      setLocalDraftSavedAt(null)
 
       let version = result.data.version
       const failed: string[] = []
@@ -756,8 +824,18 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
       } else {
         onDone()
       }
-    } catch (err) {
-      setError(errorText(err))
+    } catch (err: unknown) {
+      const errObj = err as { error?: { code?: string; status?: number; details?: Array<{ field: string; reason: string }> } }
+      if (errObj?.error?.code === 'unauthenticated' || errObj?.error?.status === 401) {
+        setError('Phiên đăng nhập đã hết hạn (401). Dữ liệu form và bản nháp cục bộ của bạn vẫn được giữ nguyên — hãy đăng nhập lại để gửi.')
+      } else if (errObj?.error?.code === 'idempotency_conflict' || errObj?.error?.status === 409) {
+        setError('Xung đột mã gửi chống lặp (409 Idempotency). Dữ liệu form vẫn được giữ nguyên — hãy kiểm tra và bấm gửi lại.')
+      } else if (errObj?.error?.code === 'validation_error' || errObj?.error?.status === 422) {
+        const detailText = errObj.error.details?.map((d) => `${d.field}: ${d.reason}`).join('; ')
+        setError(`Dữ liệu chưa hợp lệ (422)${detailText ? `: ${detailText}` : ''}. Nội dung bạn nhập vẫn được giữ nguyên.`)
+      } else {
+        setError(`${errorText(err)} (Dữ liệu form vẫn được giữ nguyên.)`)
+      }
     } finally {
       setSaving(false)
     }
@@ -781,7 +859,9 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
         <span>
           {draftUpdatedAt
             ? `Lần lưu nháp gần nhất: ${formatDate(draftUpdatedAt)} (v${draftVersion})`
-            : 'Chưa lưu nháp trên máy chủ — lưu nháp để tiếp tục khi đăng nhập lại.'}
+            : localDraftSavedAt
+            ? `Đã tự lưu nháp cục bộ (hiệu lực 24 giờ) lúc ${formatDate(localDraftSavedAt)}`
+            : 'Nháp cục bộ tự lưu khi nhập (hiệu lực 24 giờ) · bấm Lưu nháp để đồng bộ máy chủ.'}
         </span>
         <div className="m-draft-actions">
           <button type="button" className="m-button secondary" disabled={draftBusy} onClick={saveDraftNow}>
@@ -1482,7 +1562,33 @@ function ReporterDetail({
             <Loading />
           ) : tab === 'info' ? (
             <>
+              {feedback && feedback.info_requests.some((r) => r.status === 'open') && (
+                <div className="m-alert-box conflict" role="alert">
+                  <AlertCircle size={18} style={{ float: 'left', marginRight: '8px' }} />
+                  <strong>Nhân viên đang cần bạn bổ sung thông tin:</strong>
+                  <p style={{ margin: '4px 0 8px' }}>
+                    Có {feedback.info_requests.filter((r) => r.status === 'open').length} yêu cầu bổ sung đang chờ bạn phản hồi trong báo cáo này.
+                  </p>
+                  <button
+                    type="button"
+                    className="m-button secondary"
+                    style={{ minHeight: '34px', padding: '0 12px' }}
+                    onClick={() => setTab('updates')}
+                  >
+                    Trả lời yêu cầu bổ sung
+                  </button>
+                </div>
+              )}
+
               <div className="m-detail-grid">
+                <div>
+                  <span>Bộ phận phụ trách</span>
+                  <strong>{detail.department_name || 'Hàng đợi tiếp nhận chung'}</strong>
+                </div>
+                <div>
+                  <span>Người đang xử lý</span>
+                  <strong>{detail.assigned_handler_name || 'Đang phân công nhân viên'}</strong>
+                </div>
                 <div>
                   <span>Vị trí sự cố</span>
                   <strong>
