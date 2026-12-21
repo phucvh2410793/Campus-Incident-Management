@@ -202,6 +202,8 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-docker.ps1
 
 PostgreSQL được truy cập trên máy qua `localhost:15432`; cổng trong mạng Docker vẫn là `5432`. Có thể đổi cổng máy qua `POSTGRES_PORT` trong `.env`. Compose tự chạy migration trước backend. Truy cập n8n lần đầu để tạo owner account. Tài khoản demo N1 được tạo bằng lệnh seed riêng trong [hướng dẫn phát triển](docs/development.md#seed-tài-khoản-demo-n1); N6–N7 dùng API thật theo cấu hình mặc định; chế độ mock dành riêng cho demo offline.
 
+Để xử lý email và các sự kiện outbox, publish workflow n8n trước rồi chạy worker bằng `docker compose --profile automation up -d worker`. Các bước cấu hình và kiểm tra heartbeat nằm trong [runbook automation](docs/n5-runbook.md#10-bàn-giao-vận-hành-đầu-cuối-n5-nc10).
+
 Migration N2-W2 chạy sau identity/session. Có thể seed 30 incident giả để thử phân trang sau khi đã tạo reporter demo; xem [mô hình dữ liệu và cách seed](docs/incident-data-model.md#migration-và-seed-w2).
 
 Xem [hướng dẫn phát triển](docs/development.md) để chạy frontend/backend trực tiếp bằng Node.js 24/Python 3.14, kiểm thử, cấu hình proxy và xử lý lỗi. Compose hiện dùng dev server, chỉ dành cho localhost.

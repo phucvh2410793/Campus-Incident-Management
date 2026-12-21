@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -30,6 +30,7 @@ from app.incidents.schemas import (
     ReportCatalog,
     ReportCategoryEntry,
     ReportCreateRequest,
+    ReporterIncidentCounts,
     RuleEvaluationResponse,
     validate_incident_create,
 )
@@ -219,6 +220,8 @@ def get_incidents(
     reported_from: date | None = None,
     reported_to: date | None = None,
     queue: Literal["awaiting_information", "unassigned"] | None = None,
+    reporter_id: UUID | None = None,
+    search: Annotated[str | None, Query(max_length=160)] = None,
 ):
     if category is not None and category_id is not None and category != category_id:
         return error_response(
@@ -252,6 +255,8 @@ def get_incidents(
                 else None
             ),
             queue=queue,
+            reporter_id=reporter_id,
+            search=search,
         )
     except ValueError:
         return error_response(422, "validation_error", "Invalid cursor", _request_id(request))
@@ -286,6 +291,20 @@ def get_report_catalog(principal: CurrentPrincipal, db: DbSession):
             CatalogEntry(id=item.code, label=item.name) for item in list_active_locations(db)
         ],
     )
+
+
+@router.get("/mine/counts", response_model=ReporterIncidentCounts)
+def reporter_counts(
+    principal: Annotated[Principal, Depends(get_principal)],
+    db: Annotated[Session, Depends(get_db)],
+) -> ReporterIncidentCounts:
+    total, active = db.execute(
+        select(
+            func.count(Incident.id),
+            func.count(Incident.id).filter(Incident.status.not_in(("resolved", "closed"))),
+        ).where(visible_incidents(principal), Incident.reporter_id == UUID(principal.user_id))
+    ).one()
+    return ReporterIncidentCounts(total=total, active=active)
 
 
 @router.get("/{incident_id}", response_model=IncidentResponse)

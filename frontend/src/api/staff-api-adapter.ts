@@ -293,6 +293,7 @@ class StaffApiAdapter {
       if (params.reported_from) query.set('reported_from', params.reported_from)
       if (params.reported_to) query.set('reported_to', params.reported_to)
       if (params.queue) query.set('queue', params.queue)
+      if (params.search) query.set('search', params.search)
       if (params.sla_state === 'overdue') query.set('overdue', 'true')
 
       const res = await fetch(`${this.baseUrl}/incidents?${query.toString()}`, {
@@ -317,7 +318,10 @@ class StaffApiAdapter {
       }
     }
 
-    return mockN7StaffRoleApi.getStaffQueueWithCursor(actor, params)
+    return mockN7StaffRoleApi.getStaffQueueWithCursor(actor, params, async (id) => {
+      const feedback = await reporterExperienceAdapter.getFeedback(id, actor)
+      return feedback.info_requests.some((request) => request.status === 'open')
+    })
   }
 
   /**

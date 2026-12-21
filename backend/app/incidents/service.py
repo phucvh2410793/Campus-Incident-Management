@@ -7,7 +7,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, select, text, tuple_, update
+from sqlalchemy import String, and_, cast, func, or_, select, text, tuple_, update
 from sqlalchemy.orm import Session
 
 from app.admin.models import IncidentCategory, Location
@@ -90,6 +90,8 @@ def list_incidents(
     reported_from: datetime | None = None,
     reported_before: datetime | None = None,
     queue: str | None = None,
+    reporter_id: UUID | None = None,
+    search: str | None = None,
 ) -> tuple[list[Incident], str | None]:
     query = select(Incident).where(visible_incidents(principal))
 
@@ -100,9 +102,19 @@ def list_incidents(
         (Incident.department_id, department_id),
         (Incident.triage_required, triage_required),
         (Incident.assigned_handler_id, handler_id),
+        (Incident.reporter_id, reporter_id),
     ):
         if value is not None:
             query = query.where(column == value)
+
+    if search and (term := search.strip().lower()):
+        query = query.where(
+            or_(
+                func.lower(Incident.title).contains(term, autoescape=True),
+                cast(Incident.id, String).contains(term, autoescape=True),
+                func.lower(Incident.building).contains(term, autoescape=True),
+            )
+        )
 
     if overdue is not None:
         condition = overdue_condition(now)
