@@ -27,6 +27,7 @@ import {
 } from '../mocks/n7-role-mock-api.ts'
 import { DEPARTMENTS, MOCK_USERS } from '../mocks/mock-users.ts'
 import { adminCatalogAdapter } from './admin-catalog-adapter.ts'
+import { reporterExperienceAdapter } from './reporter-experience-adapter.ts'
 import {
   mockAutomationOutboxApi,
   type OutboxEventMock,
@@ -70,6 +71,23 @@ export interface StaffQueueParams {
   tab?: string
   cursor?: string
   limit?: number
+}
+
+export interface LocationCorrectionInput {
+  expected_version: number
+  building?: string
+  location_id?: string
+  location_detail: string | null
+  reason: string
+}
+
+export interface LocationCorrectionResult {
+  incident_id: string
+  building: string
+  location_detail: string | null
+  version: number
+  location_id?: string | null
+  location_status?: IncidentResponse['location_status']
 }
 
 export interface PaginatedResult<T> {
@@ -320,7 +338,7 @@ class StaffApiAdapter {
       return items
     }
     const items = await mockN7StaffRoleApi.getStaffQueue(actor, filters)
-    return items.filter((item) => {
+    const matching = items.filter((item) => {
       if (filters.category && item.category !== filters.category) return false
       if (filters.triage_required !== undefined && item.triage_required !== filters.triage_required) {
         return false
@@ -330,10 +348,12 @@ class StaffApiAdapter {
       if (filters.reported_from && day < filters.reported_from) return false
       if (filters.reported_to && day > filters.reported_to) return false
       if (filters.queue === 'unassigned' && (item.assigned_handler_id || !['reported', 'assigned'].includes(item.status))) return false
-      if (filters.queue === 'awaiting_information') return false
       if (filters.sla_state === 'overdue' && (!item.acknowledgment_deadline_at || item.acknowledged_at || new Date(item.acknowledgment_deadline_at).getTime() >= Date.now())) return false
       return true
     })
+    if (filters.queue !== 'awaiting_information') return matching
+    const feedback = await Promise.all(matching.map((item) => reporterExperienceAdapter.getFeedback(item.id, actor)))
+    return matching.filter((_, index) => feedback[index].info_requests.some((request) => request.status === 'open'))
   }
 
   /**
@@ -696,6 +716,119 @@ class StaffApiAdapter {
     }
 
     return mockAutomationOutboxApi.retryOutboxEvent(eventId, reason, actor)
+  }
+
+  /**
+   * 15. YÊU CẦU BỔ SUNG THÔNG TIN (N4 POST /api/v1/incidents/:id/info-requests)
+   */
+  async requestInformation(
+    id: string,
+    input: { expected_version: number; text: string },
+    actor: UserSummary
+  ): Promise<{ id: string; incident_id: string; prompt: string; status: 'open' }> {
+    if (actor.role === 'reporter') {
+      throw {
+        error: {
+          code: 'forbidden',
+          message: 'Chỉ nhân viên hoặc quản lý mới có quyền gửi yêu cầu bổ sung thông tin.',
+          status: 403,
+        },
+      }
+    }
+    if (!input.text || input.text.trim().length < 3) {
+      throw {
+        error: {
+          code: 'validation_error',
+          message: 'Nội dung yêu cầu bổ sung phải có ít nhất 3 ký tự.',
+          status: 422,
+        },
+      }
+    }
+    if (this.mode === 'real') {
+      const res = await fetch(`${this.baseUrl}/incidents/${id}/info-requests`, {
+        method: 'POST',
+        headers: this.authHeaders(),
+        body: JSON.stringify({
+          expected_version: input.expected_version,
+          text: input.text.trim(),
+        }),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      return await res.json()
+    }
+
+    // Mock mode: kiểm tra quyền & version qua detail
+    const current = await mockN7StaffRoleApi.getIncidentDetail(id, actor)
+    if (current.version !== input.expected_version) {
+      throw {
+        error: {
+          code: 'version_conflict',
+          message: `Xung đột phiên bản (409): Hồ sơ đang ở v${current.version}, không khớp v${input.expected_version}.`,
+          status: 409,
+        },
+      }
+    }
+    const created = reporterExperienceAdapter.addMockInfoRequest(id, input.text.trim(), actor.display_name)
+    return { id: created.id, incident_id: id, prompt: created.prompt, status: 'open' }
+  }
+
+  /**
+   * 16. ĐÍNH CHÍNH VỊ TRÍ SỰ CỐ (N4 POST /api/v1/incidents/:id/location-correction)
+   */
+  async correctLocation(
+    id: string,
+    input: LocationCorrectionInput,
+    actor: UserSummary
+  ): Promise<LocationCorrectionResult> {
+    const building = input.building?.trim()
+    const locationId = input.location_id?.trim()
+    if ((!building && !locationId) || input.reason.trim().length < 5) {
+      throw {
+        error: {
+          code: 'validation_error',
+          message: 'Tòa nhà và lý do đính chính (tối thiểu 5 ký tự) là bắt buộc.',
+          status: 422,
+        },
+      }
+    }
+    if (this.mode === 'real') {
+      const res = await fetch(`${this.baseUrl}/incidents/${id}/location-correction`, {
+        method: 'POST',
+        headers: this.authHeaders(),
+        body: JSON.stringify({
+          expected_version: input.expected_version,
+          building,
+          location_id: locationId,
+          location_detail: input.location_detail?.trim() || null,
+          reason: input.reason.trim(),
+        }),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      return await res.json()
+    }
+
+    const location = locationId
+      ? (await adminCatalogAdapter.getActiveLocations()).find((item) => item.code === locationId)
+      : undefined
+    if (locationId && !location) {
+      throw { error: { code: 'invalid_location', message: 'Vị trí đã chọn không còn khả dụng.', status: 422 } }
+    }
+    const correctedBuilding = location?.name ?? building ?? ''
+    const current = await mockN7StaffRoleApi.correctLocation(id, {
+      expected_version: input.expected_version,
+      building: correctedBuilding,
+      location_id: locationId,
+      location_detail: input.location_detail?.trim() || null,
+      reason: input.reason.trim(),
+    }, actor)
+    return {
+      incident_id: id,
+      building: current.building,
+      location_detail: current.location_detail,
+      location_id: current.location_id,
+      location_status: current.location_status,
+      version: current.version,
+    }
   }
 
   /**

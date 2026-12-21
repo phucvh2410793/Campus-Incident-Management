@@ -178,6 +178,36 @@ const makeInitialInbox = (): InboxNotificationItem[] => [
     occurred_at: '2026-10-15T09:00:00Z',
     created_at: '2026-10-15T09:00:05Z',
   },
+  {
+    id: '90000000-0000-4000-8000-000000000101',
+    event_id: '91000000-0000-4000-8000-000000000101',
+    event_type: 'incident.escalated',
+    kind: 'sla_escalation',
+    incident_id: '2ee24992-34d3-4955-9e5c-f7446fd42393',
+    recipient_user_id: MOCK_USERS['user-manager-csvc'].id,
+    title: 'Cảnh báo quá hạn SLA · Rò nước gần tủ điện',
+    summary: 'Sự cố P1 thuộc Cơ sở vật chất đã vượt mốc tiếp nhận 15 phút, cần phân công xử lý ngay.',
+    deep_link: '/staff/incidents/2ee24992-34d3-4955-9e5c-f7446fd42393',
+    is_read: false,
+    read_at: null,
+    occurred_at: '2026-10-15T08:21:00Z',
+    created_at: '2026-10-15T08:21:05Z',
+  },
+  {
+    id: '90000000-0000-4000-8000-000000000102',
+    event_id: '91000000-0000-4000-8000-000000000102',
+    event_type: 'incident.reported',
+    kind: 'triage_required',
+    incident_id: '6bc34211-34d3-4955-9e5c-f7446fd42395',
+    recipient_user_id: MOCK_USERS['user-admin'].id,
+    title: 'Hồ sơ mới chờ phân loại thủ công (Triage)',
+    summary: 'Sự cố "Có vũng nước đọng ở sảnh không rõ nguyên nhân" đang chờ phân loại bộ phận phụ trách.',
+    deep_link: '/staff/incidents/6bc34211-34d3-4955-9e5c-f7446fd42395',
+    is_read: false,
+    read_at: null,
+    occurred_at: '2026-10-15T09:05:00Z',
+    created_at: '2026-10-15T09:05:02Z',
+  },
 ]
 
 class ReporterExperienceAdapter {
@@ -218,6 +248,33 @@ class ReporterExperienceAdapter {
     this.draftsByUser.clear()
     this.feedbackByIncident = makeInitialFeedback()
     this.inboxItems = makeInitialInbox()
+  }
+
+  /** Helper cho chế độ mock N7-NC10-01: nhân viên tạo yêu cầu bổ sung thông tin */
+  addMockInfoRequest(incidentId: string, prompt: string, requestedBy: string): InfoRequestItem {
+    if (!this.feedbackByIncident[incidentId]) {
+      this.feedbackByIncident[incidentId] = {
+        incident_id: incidentId,
+        info_requests: [],
+        resolution_confirmation: { status: 'pending', note: null, updated_at: null },
+      }
+    }
+    const created: InfoRequestItem = {
+      id: `req-info-${Date.now()}`,
+      incident_id: incidentId,
+      prompt,
+      requested_by: requestedBy,
+      requested_at: new Date().toISOString(),
+      status: 'open',
+      reply_text: null,
+      replied_at: null,
+    }
+    this.feedbackByIncident[incidentId].info_requests.push(created)
+    return { ...created }
+  }
+
+  hasOpenMockInfoRequest(incidentId: string): boolean {
+    return Boolean(this.feedbackByIncident[incidentId]?.info_requests.some((r) => r.status === 'open'))
   }
 
   private authHeaders(): HeadersInit {

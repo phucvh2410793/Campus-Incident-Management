@@ -815,12 +815,38 @@ class N7StaffRoleMockApi {
     return allComments
   }
 
-  /**
-   * POST /api/v1/incidents/:id/comments
-   * Thêm bình luận công khai hoặc ghi chú nội bộ:
-   * - Reporter: CHỈ được thêm 'public'. Cố tình gửi 'internal' bị 403 Forbidden!
-   * - Staff / Admin: Được thêm cả 'public' và 'internal'.
-   */
+  async correctLocation(
+    id: string,
+    input: Pick<IncidentResponse, 'building' | 'location_detail' | 'location_id'> & { expected_version: number; reason: string },
+    actor: UserSummary,
+  ): Promise<IncidentResponse> {
+    const incident = this.incidents.find((entry) => entry.id === id)
+    if (!incident || !this.canRead(incident, actor)) throw ErrorPresets.notFound()
+    this.requireHandlerOrManager(incident, actor)
+    if (incident.version !== input.expected_version) {
+      throw ErrorPresets.versionConflict(input.expected_version, incident.version)
+    }
+    if (incident.status === 'resolved' || incident.status === 'closed') {
+      throw ErrorPresets.invalidTransition(incident.status, 'location_correction')
+    }
+    const before = { building: incident.building, location_detail: incident.location_detail, location_id: incident.location_id }
+    incident.building = input.building
+    incident.location_detail = input.location_detail
+    if (input.location_id) {
+      incident.location_id = input.location_id
+      incident.location_status = 'known'
+    }
+    incident.version += 1
+    const history = (this.history[id] ??= [])
+    history.push({
+      id: crypto.randomUUID(), action: 'location_corrected', actor_display_name: actor.display_name,
+      visibility: 'internal', created_at: new Date().toISOString(),
+      details: { before, building: incident.building, location_id: incident.location_id, reason: input.reason },
+    })
+    return incident
+  }
+
+  /** Thêm bình luận công khai hoặc ghi chú nội bộ theo quyền của người gửi. */
   async addComment(id: string, input: AddCommentInput, actor: UserSummary): Promise<Comment> {
     const incident = this.incidents.find((inc) => inc.id === id)
     if (!incident || !this.canRead(incident, actor)) {

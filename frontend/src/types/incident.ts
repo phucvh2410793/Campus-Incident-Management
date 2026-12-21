@@ -45,6 +45,8 @@ export interface IncidentResponse {
   description: string
   building: string
   location_detail: string | null
+  location_id?: string | null
+  location_status?: 'known' | 'unknown' | 'not_applicable' | null
   observed_at: string | null
   answers: FormAnswers
   reporter_id: string
