@@ -302,7 +302,8 @@ class ReporterExperienceAdapter {
   async saveDraft(
     payload: DraftPayload,
     expectedVersion: number | null,
-    actor: UserSummary | null
+    actor: UserSummary | null,
+    expectedId?: string
   ): Promise<ServerDraft> {
     const user = this.assertAuthenticated(actor)
     if (this.mode === 'real') {
@@ -311,6 +312,7 @@ class ReporterExperienceAdapter {
         headers: this.authHeaders(),
         body: JSON.stringify({
           expected_version: expectedVersion,
+          expected_id: expectedId,
           payload,
         }),
       })
@@ -318,7 +320,7 @@ class ReporterExperienceAdapter {
       return await res.json()
     }
     const existing = this.draftsByUser.get(user.id)
-    if ((existing?.version ?? null) !== expectedVersion) {
+    if ((existing?.version ?? null) !== expectedVersion || (expectedId && existing?.id !== expectedId)) {
       throw {
         error: {
           code: 'draft_conflict',
@@ -329,7 +331,7 @@ class ReporterExperienceAdapter {
       }
     }
     const next: ServerDraft = {
-      id: existing?.id || `draft-${user.id}`,
+      id: existing?.id || crypto.randomUUID(),
       owner_id: user.id,
       version: (existing?.version || 0) + 1,
       updated_at: new Date().toISOString(),
@@ -339,11 +341,13 @@ class ReporterExperienceAdapter {
     return structuredClone(next)
   }
 
-  async deleteDraft(actor: UserSummary | null, expectedVersion?: number): Promise<void> {
+  async deleteDraft(actor: UserSummary | null, expectedVersion?: number, expectedId?: string): Promise<void> {
     const user = this.assertAuthenticated(actor)
     if (this.mode === 'real') {
       if (expectedVersion === undefined) return
-      const res = await fetch(`${this.baseUrl}/incidents/drafts/current?expected_version=${expectedVersion}`, {
+      const query = new URLSearchParams({ expected_version: String(expectedVersion) })
+      if (expectedId) query.set('expected_id', expectedId)
+      const res = await fetch(`${this.baseUrl}/incidents/drafts/current?${query}`, {
         method: 'DELETE',
         headers: this.authHeaders(),
       })
@@ -351,7 +355,7 @@ class ReporterExperienceAdapter {
       await this.handleFetchError(res)
     }
     const current = this.draftsByUser.get(user.id)
-    if (current && expectedVersion !== undefined && current.version !== expectedVersion) {
+    if (current && ((expectedVersion !== undefined && current.version !== expectedVersion) || (expectedId && current.id !== expectedId))) {
       throw { error: { code: 'draft_conflict', status: 409, message: 'Bản nháp đã thay đổi.' } }
     }
     this.draftsByUser.delete(user.id)

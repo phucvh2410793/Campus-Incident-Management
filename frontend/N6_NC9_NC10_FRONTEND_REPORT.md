@@ -45,6 +45,8 @@
 ---
 
 ## 4. Kết quả kiểm thử tự động & đóng băng giao diện
+
+Trên Chrome mobile, người báo lưu nháp, tải lại trang và tiếp tục nhập bằng bàn phím. Gửi nháp kèm ảnh qua API thật, rồi gửi lại đúng request, trả về cùng ID báo cáo. Nháp đã gửi biến mất khỏi máy chủ. Người báo mở yêu cầu bổ sung từ inbox, trả lời và xác nhận kết quả sau khi nhân viên xử lý.
 - `npm --prefix frontend run test:n6:nc9`: **100% PASS**
 - `npm --prefix frontend run test:n6:nc10`: **100% PASS**
 - `npm --prefix frontend test`: **100% PASS**

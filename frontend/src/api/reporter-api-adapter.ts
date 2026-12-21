@@ -205,7 +205,8 @@ export class ReporterApiAdapter {
   async createIncident(
     input: CreateIncidentInput,
     idempotencyKey: string,
-    reporterId?: string
+    reporterId?: string,
+    draftVersion?: number
   ): Promise<{ status: 200 | 201; data: IncidentResponse }> {
     if (this.mode === 'real') {
       const headers: Record<string, string> = {
@@ -214,6 +215,9 @@ export class ReporterApiAdapter {
       }
       if (this.token) {
         headers['Authorization'] = `Bearer ${this.token}`
+      }
+      if (draftVersion !== undefined) {
+        headers['Draft-Version'] = String(draftVersion)
       }
 
       const { category, building, location_detail, location_status, ...fields } = input

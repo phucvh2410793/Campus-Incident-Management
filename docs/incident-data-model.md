@@ -39,6 +39,12 @@ Bảng này chỉ lưu metadata; file nằm trong private storage với `storage
 
 API kiểm tra nội dung file và MIME khai báo, tăng `version` khi upload thành công. File lỗi hoặc transaction DB thất bại được xóa ngay; download chỉ qua API sau khi kiểm quyền. Docker lưu file trong volume `evidence_data`, tách khỏi PostgreSQL và không public qua static route.
 
+### `incident_drafts`
+
+Mỗi người dùng có tối đa một nháp hiện tại. `owner_id` là khóa chính, `id` xác định từng lần tạo nháp, `version` tăng khi cập nhật, `updated_at` lưu UTC. `payload` chứa nội dung đang soạn, giới hạn 16 KiB. Tệp minh chứng chỉ được upload khi incident đã tồn tại.
+
+Khi gửi từ nháp, client dùng ID nháp làm idempotency key và gửi thêm version. Backend khóa đúng nháp và ghi incident, kết quả rule, idempotency record, outbox cùng thao tác xóa nháp trong một transaction. Khi transaction lỗi, nháp vẫn được giữ. Retry cùng payload trong cửa sổ idempotency 24 giờ trả về cùng incident. Xung đột ID hoặc version trả 409 và không tác động đến nháp mới.
+
 ### `incident_supplements`
 
 Migration `n2w6_supplements` thêm bảng này để lưu thông tin reporter bổ sung mà không sửa câu trả lời gốc. Mỗi bản ghi có `incident_id`, `actor_id`, `text`, `incident_version`, `created_at`. Nội dung, version và audit được ghi trong cùng transaction. Timeline ghép bản ghi bổ sung với sự kiện tạo báo cáo, phân công, chuyển trạng thái và comment; reporter chỉ thấy mục public.

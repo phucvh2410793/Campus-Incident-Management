@@ -540,6 +540,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
   const [created, setCreated] = useState(false)
   const [error, setError] = useState('')
   const [draftVersion, setDraftVersion] = useState<number | null>(null)
+  const [draftId, setDraftId] = useState<string | null>(null)
   const [draftUpdatedAt, setDraftUpdatedAt] = useState<string | null>(null)
   const [draftBusy, setDraftBusy] = useState(false)
   const [draftNotice, setDraftNotice] = useState('')
@@ -573,6 +574,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
   const applyDraft = (draft: ServerDraft) => {
     applyDraftPayload(draft.payload)
     setDraftVersion(draft.version)
+    setDraftId(draft.id)
     setDraftUpdatedAt(draft.updated_at)
   }
 
@@ -632,8 +634,9 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     setDraftNotice('')
     setDraftConflict(null)
     try {
-      const saved = await demoClient.saveReporterDraft(buildDraftPayload(), draftVersion)
+      const saved = await demoClient.saveReporterDraft(buildDraftPayload(), draftVersion, draftId ?? undefined)
       setDraftVersion(saved.version)
+      setDraftId(saved.id)
       setDraftUpdatedAt(saved.updated_at)
       setDraftNotice(`Đã lưu bản nháp v${saved.version} lên máy chủ.`)
     } catch (err: unknown) {
@@ -670,9 +673,10 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     if (draftBusy) return
     setDraftBusy(true)
     try {
-      await demoClient.deleteReporterDraft(draftVersion ?? undefined)
+      await demoClient.deleteReporterDraft(draftVersion ?? undefined, draftId ?? undefined)
       clearLocalDraft(currentUserId)
       setDraftVersion(null)
+      setDraftId(null)
       setDraftUpdatedAt(null)
       setLocalDraftSavedAt(null)
       setDraftConflict(null)
@@ -767,7 +771,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
   ])
 
   const submit = async () => {
-    if (!valid || saving || created) return
+    if (!valid || saving || created || draftBusy) return
     setSaving(true)
     setError('')
     try {
@@ -785,12 +789,14 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
       if (createKey.current?.payload !== fingerprint) {
         createKey.current = { payload: fingerprint, key: crypto.randomUUID() }
       }
-      const result = await demoClient.createIncident(input, createKey.current.key)
+      const result = await demoClient.createIncident(
+        input, draftId ?? createKey.current.key, draftVersion ?? undefined
+      )
+      if (draftVersion !== null && reporterApiAdapter.getMode() === 'mock') {
+        await demoClient.deleteReporterDraft(draftVersion, draftId ?? undefined)
+      }
       clearLocalDraft(currentUserId)
       setLocalDraftSavedAt(null)
-      if (draftVersion !== null) {
-        await demoClient.deleteReporterDraft(draftVersion).catch(() => {})
-      }
 
       let version = result.data.version
       const failed: string[] = []

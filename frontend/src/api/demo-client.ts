@@ -208,12 +208,13 @@ export const demoClient = {
   // N6-W06 / N6-W08: Tạo sự cố kèm Idempotency-Key chống gửi lặp qua Reporter Adapter
   async createIncident(
     input: CreateIncidentInput,
-    idempotencyKey: string
+    idempotencyKey: string,
+    draftVersion?: number
   ): Promise<{ status: 200 | 201; data: IncidentResponse }> {
     if (!session || !['reporter', 'administrator'].includes(session.user.role)) {
       throw new Error('Bạn cần đăng nhập bằng tài khoản người báo cáo.')
     }
-    const res = await reporterApiAdapter.createIncident(input, idempotencyKey, session.user.id)
+    const res = await reporterApiAdapter.createIncident(input, idempotencyKey, session.user.id, draftVersion)
     return res
   },
   // N6-W06 / N6-W08: Tải lên từng tệp bằng chứng với expected_version qua Reporter Adapter
@@ -428,12 +429,12 @@ export const demoClient = {
     return reporterExperienceAdapter.getDraft(session?.user || null)
   },
 
-  async saveReporterDraft(payload: DraftPayload, expectedVersion: number | null) {
-    return reporterExperienceAdapter.saveDraft(payload, expectedVersion, session?.user || null)
+  async saveReporterDraft(payload: DraftPayload, expectedVersion: number | null, expectedId?: string) {
+    return reporterExperienceAdapter.saveDraft(payload, expectedVersion, session?.user || null, expectedId)
   },
 
-  async deleteReporterDraft(expectedVersion?: number) {
-    return reporterExperienceAdapter.deleteDraft(session?.user || null, expectedVersion)
+  async deleteReporterDraft(expectedVersion?: number, expectedId?: string) {
+    return reporterExperienceAdapter.deleteDraft(session?.user || null, expectedVersion, expectedId)
   },
 
   async getReporterFeedback(incidentId: string) {

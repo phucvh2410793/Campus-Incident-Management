@@ -132,3 +132,10 @@ def test_admin_catalog_reporter_reply_and_notifications_share_real_api(
     assert confirmed.status_code == 200, confirmed.text
     reread = client.get(f"{path}/feedback", headers=auth_headers)
     assert reread.json()["resolution_confirmation"]["status"] == "confirmed"
+    history = client.get(f"{path}/history", headers=auth_headers)
+    assert history.status_code == 200
+    assert {
+        "incident.information_requested",
+        "incident.information_replied",
+        "incident.resolution_confirmed",
+    } <= {item["action"] for item in history.json()["items"]}

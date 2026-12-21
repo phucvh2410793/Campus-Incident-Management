@@ -41,6 +41,7 @@ class DraftPayload(Input):
 
 class DraftWrite(Input):
     expected_version: int | None = Field(ge=1)
+    expected_id: UUID | None = None
     payload: DraftPayload
 
 
@@ -67,6 +68,10 @@ def put_draft(body: DraftWrite, db: DbSession, principal: CurrentPrincipal):
     if len(body.payload.model_dump_json().encode("utf-8")) > 16_384:
         raise WorkflowViolation("validation_error", 422)
     scope = DraftPolicy().visible_clause(principal, IncidentDraft.owner_id)
+    if body.expected_id is not None:
+        if body.expected_version is None:
+            raise WorkflowViolation("validation_error", 422)
+        scope = scope & (IncidentDraft.id == body.expected_id)
     now = datetime.now(UTC)
     payload = body.payload.model_dump(mode="json")
     if body.expected_version is None:
@@ -90,10 +95,16 @@ def put_draft(body: DraftWrite, db: DbSession, principal: CurrentPrincipal):
 
 
 @router.delete("/drafts/current", status_code=204)
-def delete_draft(db: DbSession, principal: CurrentPrincipal, expected_version: int):
+def delete_draft(
+    db: DbSession,
+    principal: CurrentPrincipal,
+    expected_version: int,
+    expected_id: UUID | None = None,
+):
     scope = DraftPolicy().visible_clause(principal, IncidentDraft.owner_id)
+    target = scope if expected_id is None else scope & (IncidentDraft.id == expected_id)
     deleted = db.execute(
-        delete(IncidentDraft).where(scope, IncidentDraft.version == expected_version)
+        delete(IncidentDraft).where(target, IncidentDraft.version == expected_version)
     ).rowcount
     if not deleted and db.scalar(select(IncidentDraft.id).where(scope)) is not None:
         raise WorkflowViolation("draft_conflict", 409)
