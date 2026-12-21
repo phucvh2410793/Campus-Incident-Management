@@ -6,7 +6,7 @@
  * - Không lưu tệp đính kèm nhị phân trong localStorage (chỉ lưu nội dung form).
  */
 
-import type { DraftPayload } from './reporter-experience-adapter.ts'
+import type { DraftPayload, ServerDraft } from './reporter-experience-adapter.ts'
 
 export const DEFAULT_LOCAL_DRAFT_TTL_MS = 24 * 60 * 60 * 1000 // 24 giờ
 
@@ -15,6 +15,22 @@ export interface LocalDraftRecord {
   saved_at: string
   expires_at: string
   payload: DraftPayload
+  base?: Pick<ServerDraft, 'id' | 'version'> | null
+}
+
+export function draftFingerprint(payload: DraftPayload): string {
+  return JSON.stringify([
+    payload.category, payload.title, payload.building, payload.location_status ?? 'unknown',
+    payload.location_detail, payload.description, payload.observed_at,
+    Object.entries(payload.answers).sort(([a], [b]) => a.localeCompare(b)),
+  ])
+}
+
+export function chooseDraft(local: LocalDraftRecord | null, server: ServerDraft | null) {
+  if (!local) return 'server'
+  if (!server) return local.base ? 'conflict' : 'local'
+  if (draftFingerprint(local.payload) === draftFingerprint(server.payload)) return 'server'
+  return local.base?.id === server.id && local.base.version === server.version ? 'local' : 'conflict'
 }
 
 interface StorageLike {
@@ -48,7 +64,7 @@ export function localDraftKey(userId: string): string {
 export function saveLocalDraft(
   userId: string,
   payload: DraftPayload,
-  options?: { ttlMs?: number; nowMs?: number; storage?: StorageLike }
+  options?: { ttlMs?: number; nowMs?: number; storage?: StorageLike; base?: LocalDraftRecord['base'] }
 ): LocalDraftRecord {
   const nowMs = options?.nowMs ?? Date.now()
   const ttlMs = options?.ttlMs ?? DEFAULT_LOCAL_DRAFT_TTL_MS
@@ -57,6 +73,7 @@ export function saveLocalDraft(
     saved_at: new Date(nowMs).toISOString(),
     expires_at: new Date(nowMs + ttlMs).toISOString(),
     payload: structuredClone(payload),
+    base: options?.base,
   }
   const store = getStorage(options?.storage)
   try {

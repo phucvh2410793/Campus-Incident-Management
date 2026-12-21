@@ -522,6 +522,20 @@ Script tạo file credential tạm thời để chạy `n8n import:credentials`,
 
 Worker hỗ trợ chế độ giám sát (`--supervised`) với tự động khởi động lại theo bounded exponential backoff, tự động thu hồi lease hết hạn định kỳ và ghi file heartbeat JSON để kiểm tra sức khỏe tiến trình:
 
+Với Docker Compose, chạy các lệnh sau từ thư mục gốc. Nếu `.env` có từ trước, bổ sung hai giá trị ngẫu nhiên riêng cho `CIM_INTERNAL_SERVICE_BEARER_TOKENS` và `CIM_WEBHOOK_HMAC_SECRET` trước khi chạy. Script `init-env.ps1` sinh cả hai giá trị khi tạo file mới.
+
+```powershell
+docker compose up -d --build
+.\scripts\setup-n5-n8n.ps1
+docker compose --profile automation up -d --build worker
+docker compose --profile automation ps worker
+docker compose --profile automation logs --tail 50 worker
+```
+
+Khởi động worker sau khi publish workflow để các event đang chờ không bị xử lý trước khi webhook sẵn sàng. Container dùng URL `http://n8n:5678/webhook/events` trong mạng Compose và tự kiểm tra heartbeat. Có thể dừng riêng worker bằng `docker compose --profile automation stop worker`.
+
+Nếu chạy Python thủ công, mở PowerShell trong thư mục gốc, cấu hình `DATABASE_URL` trỏ đến PostgreSQL của dự án rồi chuyển vào `backend`:
+
 ```powershell
 # Cấu hình biến môi trường cục bộ (ngoài Git)
 $env:CIM_OUTBOX_WEBHOOK_URL = "http://localhost:5678/webhook/events"
@@ -530,10 +544,12 @@ $env:CIM_OUTBOX_HEARTBEAT_PATH = ".local/n5-worker-heartbeat.json"
 $env:CIM_OUTBOX_LEASE_REAP_INTERVAL_SECONDS = "60"
 
 # Khởi chạy worker có giám sát
-backend\.venv\Scripts\python.exe -m app.automation.run_worker --supervised
+cd backend
+.\.venv\Scripts\python.exe -m app.automation.run_worker --supervised
 
 # Trong cửa sổ khác, kiểm tra sức khỏe worker (exit code 0 = healthy, 1 = unhealthy/stale)
-backend\.venv\Scripts\python.exe -m app.automation.run_worker --healthcheck --heartbeat-file .local/n5-worker-heartbeat.json
+# Chạy từ thư mục backend.
+.\.venv\Scripts\python.exe -m app.automation.run_worker --healthcheck --heartbeat-file .local/n5-worker-heartbeat.json
 ```
 
 ### 10.3. Kiểm Email Thật Qua Mailbox Test (SMTP Capture Server) Cho Event Mới

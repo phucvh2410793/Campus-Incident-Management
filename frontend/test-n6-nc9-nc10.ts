@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
+  chooseDraft,
   clearLocalDraft,
   DEFAULT_LOCAL_DRAFT_TTL_MS,
   loadLocalDraft,
@@ -49,6 +50,19 @@ const draftPayload = {
 
 const savedLocal = saveLocalDraft(reporterA.id, draftPayload, { nowMs: now })
 assert.equal(savedLocal.owner_id, reporterA.id)
+
+const serverDraft = { id: 'draft-a', owner_id: reporterA.id, version: 2, updated_at: new Date(now).toISOString(), payload: draftPayload }
+const revised = saveLocalDraft(reporterA.id, { ...draftPayload, title: 'Sửa sau khi đồng bộ' }, {
+  nowMs: now,
+  base: { id: serverDraft.id, version: serverDraft.version },
+})
+assert.equal(chooseDraft(revised, serverDraft), 'local')
+assert.equal(chooseDraft(revised, { ...serverDraft, version: 3 }), 'conflict')
+assert.equal(chooseDraft(revised, { ...serverDraft, id: 'replacement' }), 'conflict')
+assert.equal(chooseDraft(revised, null), 'conflict')
+assert.equal(chooseDraft(savedLocal, null), 'local')
+assert.equal(chooseDraft(savedLocal, serverDraft), 'server')
+saveLocalDraft(reporterA.id, draftPayload, { nowMs: now })
 
 // Refresh trình duyệt trong thời hạn TTL -> khôi phục đúng nội dung cho reporterA
 const restoredBeforeExpiry = loadLocalDraft(reporterA.id, { nowMs: now + 60_000 })

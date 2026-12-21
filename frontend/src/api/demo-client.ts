@@ -7,7 +7,7 @@ import {
   type DispositionInput,
 } from '../mocks/n7-role-mock-api.ts'
 import { staffApiAdapter, type AdapterMode, type LocationCorrectionInput, type StaffQueueParams } from './staff-api-adapter.ts'
-import { reporterApiAdapter, type ReporterAdapterMode } from './reporter-api-adapter.ts'
+import { reporterApiAdapter, type ReporterAdapterMode, type ReporterIncidentParams } from './reporter-api-adapter.ts'
 import {
   adminCatalogAdapter,
   type AdminUserCreateInput,
@@ -34,12 +34,10 @@ import {
 import type { UserSummary } from '../types/auth.ts'
 import type {
   AttachmentSummary,
-  Category,
   Comment,
   HistoryItem,
   IncidentResponse,
   IncidentSummary,
-  Status,
 } from '../types/incident.ts'
 
 export interface DemoSession {
@@ -204,6 +202,12 @@ export const demoClient = {
     }
     return staffApiAdapter.getAllStaffIncidents(session.user, filters)
   },
+  async staffIncidentPage(filters: StaffQueueParams) {
+    if (!session || session.user.role === 'reporter') {
+      throw new Error('Tài khoản không có quyền xem hàng đợi xử lý.')
+    }
+    return staffApiAdapter.getStaffQueue(session.user, filters)
+  },
 
   // N6-W06 / N6-W08: Tạo sự cố kèm Idempotency-Key chống gửi lặp qua Reporter Adapter
   async createIncident(
@@ -231,12 +235,18 @@ export const demoClient = {
   },
   // N6-W07 / N6-W08: Danh sách sự cố người báo cáo với cursor, bộ lọc, overdue qua Reporter Adapter
   async getMyIncidents(
-    params?: { category?: Category; status?: Status; limit?: number; cursor?: string }
+    params?: ReporterIncidentParams
   ): Promise<PaginatedResult<IncidentSummary>> {
     if (!session || !['reporter', 'administrator'].includes(session.user.role)) {
       throw new Error('Bạn cần đăng nhập bằng tài khoản người báo cáo.')
     }
     return reporterApiAdapter.getMyIncidents(session.user.id, params)
+  },
+  async getMyIncidentCounts() {
+    if (!session || !['reporter', 'administrator'].includes(session.user.role)) {
+      throw new Error('Bạn cần đăng nhập bằng tài khoản người báo cáo.')
+    }
+    return reporterApiAdapter.getMyIncidentCounts(session.user.id)
   },
   // N6-W07 / N6-W08: Chi tiết sự cố của người báo cáo (Scope isolation) qua Reporter Adapter
   async getReporterIncidentDetail(id: string): Promise<IncidentResponse> {

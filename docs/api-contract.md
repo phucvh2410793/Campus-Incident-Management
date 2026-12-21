@@ -178,7 +178,8 @@ Schema lưu trữ ở [incident data model](incident-data-model.md); ba request 
 
 | Method | Path | Quyền | Request / query | Response |
 | --- | --- | --- | --- | --- |
-| GET | `/incidents` | User đã đăng nhập, giới hạn theo bản ghi | `limit`, `cursor`, `status`, `category`, `priority`, `department_id`, `triage_required`, `overdue` (filter chỉ trả tập con được xem) | 200: `{items: IncidentSummary[], next_cursor: string|null}` |
+| GET | `/incidents` | User đã đăng nhập, giới hạn theo bản ghi | `limit`, `cursor`, `status`, `category`, `priority`, `department_id`, `triage_required`, `overdue`, `reporter_id`, `search`. Tìm chuỗi trong tiêu đề, mã hoặc vị trí trước khi phân trang. | 200: `{items: IncidentSummary[], next_cursor: string|null}` |
+| GET | `/incidents/mine/counts` | User đã đăng nhập, chỉ đếm hồ sơ do chính tài khoản tạo | Không cần tham số. | 200: `{total: number, active: number}` |
 | GET | `/incidents/{incident_id}` | Người được xem bản ghi | Không body | 200: `IncidentResponse` theo phạm vi quyền |
 | POST | `/incidents/{incident_id}/supplements` | Reporter của incident hoặc administrator khi chưa `resolved/closed` | `{ "text": string(1..2000), "expected_version": int }` | 201: `{id, created_at, incident_version}`; tạo history public |
 | GET | `/incidents/{incident_id}/history` | Người được xem bản ghi | `limit`, `cursor` | 200: `{items: HistoryItem[], next_cursor}`; reporter chỉ thấy event public |

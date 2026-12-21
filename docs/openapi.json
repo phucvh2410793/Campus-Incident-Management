@@ -3315,6 +3315,40 @@
               ],
               "title": "Queue"
             }
+          },
+          {
+            "name": "reporter_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reporter Id"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 160
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
           }
         ],
         "responses": {
@@ -3355,6 +3389,32 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReportCatalog"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/incidents/mine/counts": {
+      "get": {
+        "tags": [
+          "incidents"
+        ],
+        "summary": "Reporter Counts",
+        "operationId": "reporter_counts_api_v1_incidents_mine_counts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReporterIncidentCounts"
                 }
               }
             }
@@ -8059,6 +8119,24 @@
           "accepts_general_reports"
         ],
         "title": "ReportCategoryEntry"
+      },
+      "ReporterIncidentCounts": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "active": {
+            "type": "integer",
+            "title": "Active"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "active"
+        ],
+        "title": "ReporterIncidentCounts"
       },
       "RetryRequest": {
         "properties": {

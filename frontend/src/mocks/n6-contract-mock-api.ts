@@ -198,16 +198,18 @@ class N6ContractMockApi {
    */
   async getMyIncidents(
     reporterId = '22e09230-76fd-4638-a97f-96919031e40b',
-    params?: { category?: Category; status?: Status; limit?: number; cursor?: string }
+    params?: { category?: Category; status?: Status; limit?: number; cursor?: string; search?: string }
   ): Promise<PaginatedResult<IncidentSummary>> {
     const limit = Math.min(params?.limit || 20, 100)
 
     let filtered = this.incidents.filter((inc) => inc.reporter_id === reporterId)
     if (params?.category) filtered = filtered.filter((inc) => inc.category === params.category)
     if (params?.status) filtered = filtered.filter((inc) => inc.status === params.status)
+    const term = params?.search?.trim().toLowerCase()
+    if (term) filtered = filtered.filter((inc) => `${inc.title} ${inc.id} ${inc.building}`.toLowerCase().includes(term))
 
     // Sort reported_at DESC, id DESC
-    filtered.sort((a, b) => new Date(b.reported_at).getTime() - new Date(a.reported_at).getTime())
+    filtered.sort((a, b) => Date.parse(b.reported_at) - Date.parse(a.reported_at) || b.id.localeCompare(a.id))
 
     let startIndex = 0
     if (params?.cursor) {
@@ -246,6 +248,11 @@ class N6ContractMockApi {
     const next_cursor = nextIndex < filtered.length ? btoa(nextIndex.toString()) : null
 
     return { items, next_cursor, total: filtered.length }
+  }
+
+  getMyIncidentCounts(reporterId: string): { total: number; active: number } {
+    const own = this.incidents.filter((incident) => incident.reporter_id === reporterId)
+    return { total: own.length, active: own.filter((incident) => !['resolved', 'closed'].includes(incident.status)).length }
   }
 
   /**

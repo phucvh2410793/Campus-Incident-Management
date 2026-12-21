@@ -1,6 +1,7 @@
 import { HistoryDetails } from './HistoryDetails.tsx'
 import { AttachmentList } from './AttachmentList.tsx'
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { CursorPager, INCIDENT_PAGE_SIZE } from './CursorPager.tsx'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -33,6 +34,8 @@ import type {
 } from '../api/reporter-experience-adapter.ts'
 import {
   clearLocalDraft,
+  chooseDraft,
+  draftFingerprint,
   loadLocalDraft,
   saveLocalDraft,
 } from '../api/local-draft-storage.ts'
@@ -173,7 +176,7 @@ export function Metric({
   icon: Icon,
 }: {
   label: string
-  value: number
+  value: number | string
   note: string
   icon: typeof FileText
 }) {
@@ -322,15 +325,23 @@ function ReporterHome({
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<Status | 'all'>('all')
+  const [cursors, setCursors] = useState<Array<string | undefined>>([undefined])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [counts, setCounts] = useState<{ total: number; active: number } | null>(null)
   const [adapterMode, setAdapterMode] = useState<ReporterAdapterMode>(() =>
     reporterApiAdapter.getMode()
   )
+  const cursor = cursors.at(-1)
+  const resetPage = () => {
+    setCursors([undefined])
+  }
 
   const toggleAdapterMode = () => {
     const nextMode: ReporterAdapterMode = adapterMode === 'real' ? 'mock' : 'real'
     reporterApiAdapter.setMode(nextMode)
     onClearSelection()
     setAdapterMode(nextMode)
+    resetPage()
     setLoading(true)
     onRefresh()
   }
@@ -340,17 +351,25 @@ function ReporterHome({
     onClearSelection()
     setSearch('')
     setStatus('all')
+    resetPage()
     setLoading(true)
     onRefresh()
   }
 
   useEffect(() => {
     let active = true
+    setLoading(true)
     demoClient
-      .getMyIncidents({ limit: 100 })
+      .getMyIncidents({
+        limit: INCIDENT_PAGE_SIZE,
+        cursor,
+        status: status === 'all' ? undefined : status,
+        search: search.trim() || undefined,
+      })
       .then((result) => {
         if (active) {
           setItems(result.items)
+          setNextCursor(result.next_cursor)
           setError('')
         }
       })
@@ -363,14 +382,17 @@ function ReporterHome({
     return () => {
       active = false
     }
+  }, [revision, adapterMode, cursor, status, search])
+
+  useEffect(() => {
+    let active = true
+    demoClient.getMyIncidentCounts()
+      .then((result) => { if (active) setCounts(result) })
+      .catch(() => { if (active) setCounts(null) })
+    return () => { active = false }
   }, [revision, adapterMode])
 
-  const visible = items.filter(
-    (item) =>
-      (status === 'all' || status === item.status) &&
-      `${item.title} ${item.id}`.toLowerCase().includes(search.toLowerCase())
-  )
-  const active = items.filter((item) => !['resolved', 'closed'].includes(item.status)).length
+  const filtered = Boolean(search.trim()) || status !== 'all'
 
   return (
     <>
@@ -430,11 +452,11 @@ function ReporterHome({
       </section>
 
       <section className="m-metrics three">
-        <Metric label="Tổng báo cáo" value={items.length} icon={FileText} note="Đã ghi nhận" />
-        <Metric label="Đang theo dõi" value={active} icon={Clock3} note="Chưa hoàn tất" />
+        <Metric label="Tổng báo cáo" value={counts?.total ?? '—'} icon={FileText} note="Đã ghi nhận" />
+        <Metric label="Đang theo dõi" value={counts?.active ?? '—'} icon={Clock3} note="Chưa hoàn tất" />
         <Metric
           label="Đã hoàn tất"
-          value={items.length - active}
+          value={counts ? counts.total - counts.active : '—'}
           icon={CheckCircle2}
           note="Đã giải quyết hoặc đóng"
         />
@@ -449,7 +471,7 @@ function ReporterHome({
           <button
             className="m-icon-button"
             aria-label="Làm mới danh sách báo cáo"
-            onClick={onRefresh}
+            onClick={() => { resetPage(); onRefresh() }}
           >
             <RefreshCw size={18} />
           </button>
@@ -460,14 +482,15 @@ function ReporterHome({
             <Search size={18} />
             <input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              maxLength={160}
+              onChange={(event) => { resetPage(); setSearch(event.target.value) }}
               placeholder="Tìm theo tên hoặc mã báo cáo"
             />
           </label>
           <select
             aria-label="Lọc trạng thái"
             value={status}
-            onChange={(event) => setStatus(event.target.value as Status | 'all')}
+            onChange={(event) => { resetPage(); setStatus(event.target.value as Status | 'all') }}
           >
             <option value="all">Tất cả trạng thái</option>
             {Object.entries(statusInfo).map(([key, label]) => (
@@ -482,27 +505,32 @@ function ReporterHome({
           <Loading />
         ) : error ? (
           <ErrorState message={error} retry={onRefresh} />
-        ) : visible.length ? (
+        ) : items.length ? (
           <div className="m-incident-list">
-            {visible.map((item) => (
+            {items.map((item) => (
               <IncidentRow item={item} key={item.id} onClick={() => onSelect(item)} />
             ))}
           </div>
         ) : (
           <div className="m-empty">
             <Inbox size={31} />
-            <h3>{items.length ? 'Không tìm thấy báo cáo phù hợp' : 'Bạn chưa có báo cáo nào'}</h3>
+            <h3>{filtered || cursors.length > 1 ? 'Không tìm thấy báo cáo phù hợp' : 'Bạn chưa có báo cáo nào'}</h3>
             <p>
-              {items.length
+              {filtered || cursors.length > 1
                 ? 'Thử đổi từ khóa hoặc bộ lọc.'
                 : 'Gửi báo cáo đầu tiên khi bạn phát hiện sự cố trong khuôn viên.'}
             </p>
-            {!items.length && (
+            {!filtered && cursors.length === 1 && (
               <button className="m-button primary" onClick={onCreate}>
                 Tạo báo cáo
               </button>
             )}
           </div>
+        )}
+        {!loading && !error && (
+          <CursorPager page={cursors.length} hasNext={Boolean(nextCursor)}
+            onPrevious={() => setCursors(cursors.slice(0, -1))}
+            onNext={() => { if (nextCursor) setCursors([...cursors, nextCursor]) }} />
         )}
       </section>
     </>
@@ -543,14 +571,16 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
   const [draftId, setDraftId] = useState<string | null>(null)
   const [draftUpdatedAt, setDraftUpdatedAt] = useState<string | null>(null)
   const [draftBusy, setDraftBusy] = useState(false)
+  const [draftReady, setDraftReady] = useState(false)
   const [draftNotice, setDraftNotice] = useState('')
-  const [draftConflict, setDraftConflict] = useState<{ message: string; latest?: ServerDraft } | null>(null)
+  const [draftConflict, setDraftConflict] = useState<string | null>(null)
 
   const currentUserId = demoClient.currentSession()?.user.id || null
   const [localDraftSavedAt, setLocalDraftSavedAt] = useState<string | null>(null)
-  const localHydrated = useRef(false)
+  const lastDraftFingerprint = useRef<string | null>(null)
 
-  const applyDraftPayload = (p: DraftPayload) => {
+  const applyDraftPayload = useCallback((p: DraftPayload) => {
+    lastDraftFingerprint.current = draftFingerprint(p)
     setCategory(p.category || '')
     setLocationStatus(p.location_status ?? 'unknown')
     const fields = p.answers || {}
@@ -569,46 +599,52 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     setLocation(p.location_detail || '')
     setDescription(p.description || '')
     setObserved(p.observed_at || '')
-  }
+  }, [])
 
-  const applyDraft = (draft: ServerDraft) => {
-    applyDraftPayload(draft.payload)
-    setDraftVersion(draft.version)
-    setDraftId(draft.id)
-    setDraftUpdatedAt(draft.updated_at)
-  }
+  const syncDraftVersion = useCallback((draft: ServerDraft | null) => {
+    setDraftVersion(draft?.version ?? null)
+    setDraftId(draft?.id ?? null)
+    setDraftUpdatedAt(draft?.updated_at ?? null)
+  }, [])
 
   useEffect(() => {
     let active = true
+    const local = currentUserId ? loadLocalDraft(currentUserId) : null
+    const restoreLocal = () => {
+      if (!local) return
+      applyDraftPayload(local.payload)
+      setDraftVersion(local.base?.version ?? null)
+      setDraftId(local.base?.id ?? null)
+      setLocalDraftSavedAt(local.saved_at)
+    }
     demoClient
       .getReporterDraft()
       .then((draft) => {
         if (!active) return
-        if (draft) {
-          applyDraft(draft)
-        } else if (currentUserId) {
-          const local = loadLocalDraft(currentUserId)
-          if (local) {
-            applyDraftPayload(local.payload)
-            setLocalDraftSavedAt(local.saved_at)
+        const choice = chooseDraft(local, draft)
+        if (choice === 'server') {
+          syncDraftVersion(draft)
+          if (draft) applyDraftPayload(draft.payload)
+        } else {
+          restoreLocal()
+          if (choice === 'local') {
+            syncDraftVersion(draft)
+            setDraftNotice('Đã khôi phục phần đang soạn trên thiết bị này.')
+          } else {
+            setDraftConflict('Bản trên thiết bị khác bản trên máy chủ. Chọn bản muốn tiếp tục trước khi lưu hoặc gửi.')
           }
         }
-        localHydrated.current = true
       })
       .catch(() => {
-        if (active && currentUserId) {
-          const local = loadLocalDraft(currentUserId)
-          if (local) {
-            applyDraftPayload(local.payload)
-            setLocalDraftSavedAt(local.saved_at)
-          }
-        }
-        localHydrated.current = true
+        if (!active) return
+        restoreLocal()
+        setDraftConflict('Chưa kiểm tra được bản nháp trên máy chủ. Kiểm tra lại kết nối trước khi lưu hoặc gửi.')
       })
+      .finally(() => { if (active) setDraftReady(true) })
     return () => {
       active = false
     }
-  }, [currentUserId])
+  }, [currentUserId, applyDraftPayload, syncDraftVersion])
 
   useEffect(() => {
     let active = true
@@ -617,35 +653,25 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     return () => { active = false }
   }, [])
 
-  const buildDraftPayload = (): DraftPayload => ({
-    category,
-    title,
-    building,
-    location_status: locationStatus,
-    location_detail: location,
-    description,
-    observed_at: observed,
-    answers: answers as unknown as Record<string, unknown>,
-  })
-
   const saveDraftNow = async () => {
-    if (draftBusy) return
+    if (draftBusy || saving || draftConflict) return
     setDraftBusy(true)
     setDraftNotice('')
-    setDraftConflict(null)
+    const submitted = draftFingerprint(draftPayload)
     try {
-      const saved = await demoClient.saveReporterDraft(buildDraftPayload(), draftVersion, draftId ?? undefined)
-      setDraftVersion(saved.version)
-      setDraftId(saved.id)
-      setDraftUpdatedAt(saved.updated_at)
+      const saved = await demoClient.saveReporterDraft(draftPayload, draftVersion, draftId ?? undefined)
+      lastDraftFingerprint.current = submitted
+      const local = currentUserId ? loadLocalDraft(currentUserId) : null
+      if (local && draftFingerprint(local.payload) === submitted) {
+        clearLocalDraft(currentUserId)
+        setLocalDraftSavedAt(null)
+      }
+      syncDraftVersion(saved)
       setDraftNotice(`Đã lưu bản nháp v${saved.version} lên máy chủ.`)
     } catch (err: unknown) {
-      const errObj = err as { error?: { code?: string; status?: number; message?: string; latest_draft?: ServerDraft } }
+      const errObj = err as { error?: { code?: string; status?: number; message?: string } }
       if (errObj?.error?.code === 'draft_conflict' || errObj?.error?.status === 409) {
-        setDraftConflict({
-          message: errObj.error.message || 'Xung đột bản nháp (409): Bản nháp đã thay đổi ở phiên khác.',
-          latest: errObj.error.latest_draft,
-        })
+        setDraftConflict('Bản nháp đã thay đổi ở phiên khác. Chọn bản muốn tiếp tục.')
       } else {
         setError(errorText(err))
       }
@@ -654,30 +680,46 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     }
   }
 
-  const reloadLatestDraft = async () => {
-    if (draftConflict?.latest) {
-      applyDraft(draftConflict.latest)
+  const emptyDraft: DraftPayload = {
+    category: '', title: '', building: '', location_detail: '', description: '', observed_at: '', answers: {},
+  }
+
+  const resolveDraftConflict = async (keepLocal: boolean) => {
+    if (draftBusy || saving) return
+    setDraftBusy(true)
+    setError('')
+    try {
+      const latest = await demoClient.getReporterDraft()
+      syncDraftVersion(latest)
+      if (keepLocal && currentUserId) {
+        const base = latest ? { id: latest.id, version: latest.version } : null
+        const local = saveLocalDraft(currentUserId, draftPayload, { base })
+        lastDraftFingerprint.current = draftFingerprint(draftPayload)
+        setLocalDraftSavedAt(local.saved_at)
+      } else {
+        applyDraftPayload(latest?.payload ?? emptyDraft)
+        clearLocalDraft(currentUserId)
+        setLocalDraftSavedAt(null)
+      }
       setDraftConflict(null)
-      setDraftNotice('Đã tải bản nháp mới nhất từ máy chủ.')
-      return
-    }
-    const latest = await demoClient.getReporterDraft().catch(() => null)
-    if (latest) {
-      applyDraft(latest)
-      setDraftConflict(null)
-      setDraftNotice('Đã tải bản nháp mới nhất từ máy chủ.')
+      setDraftNotice(keepLocal ? 'Đã giữ phần đang soạn trên thiết bị.' : 'Đã chọn bản trên máy chủ.')
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setDraftBusy(false)
     }
   }
 
   const clearDraft = async () => {
-    if (draftBusy) return
+    if (draftBusy || saving || draftConflict) return
     setDraftBusy(true)
     try {
-      await demoClient.deleteReporterDraft(draftVersion ?? undefined, draftId ?? undefined)
+      if (draftId && draftVersion !== null) await demoClient.deleteReporterDraft(draftVersion, draftId)
       clearLocalDraft(currentUserId)
-      setDraftVersion(null)
-      setDraftId(null)
-      setDraftUpdatedAt(null)
+      syncDraftVersion(null)
+      applyDraftPayload(emptyDraft)
+      setFiles([])
+      setStep(1)
       setLocalDraftSavedAt(null)
       setDraftConflict(null)
       setDraftNotice('Đã xóa bản nháp trên máy chủ và bộ nhớ cục bộ.')
@@ -723,7 +765,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
   const valid =
     Boolean(category) && title.trim().length >= 5 && (!general || locationStatus === 'known' ? building.trim().length > 0 : true) && description.trim().length >= 20
 
-  const answers: FormAnswers =
+  const answers: FormAnswers = useMemo(() =>
     category === 'water_leak'
       ? { leak_amount: leakAmount, near_electricity: nearElectricity, slip_risk: slipRisk }
       : category === 'electrical_hazard'
@@ -732,46 +774,32 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
       ? { interaction, channel, sender_text: sender.trim() }
       : extraNote.trim()
       ? { additional_note: extraNote.trim() }
-      : {}
+      : {}, [category, leakAmount, nearElectricity, slipRisk, wire, smoke, equipment, interaction, channel, sender, extraNote])
 
-  useEffect(() => {
-    if (!localHydrated.current || !currentUserId || created) return
-    if (!category && !title.trim() && !description.trim() && !building.trim()) return
-    const saved = saveLocalDraft(currentUserId, {
-      category,
-      title,
-      building,
-      location_status: locationStatus,
-      location_detail: location,
-      description,
-      observed_at: observed,
-      answers: answers as unknown as Record<string, unknown>,
-    })
-    setLocalDraftSavedAt(saved.saved_at)
-  }, [
-    currentUserId,
-    created,
+  const draftPayload: DraftPayload = useMemo(() => ({
     category,
     title,
     building,
-    locationStatus,
-    location,
+    location_status: locationStatus,
+    location_detail: location,
     description,
-    observed,
-    leakAmount,
-    nearElectricity,
-    slipRisk,
-    wire,
-    smoke,
-    equipment,
-    interaction,
-    channel,
-    sender,
-    extraNote,
-  ])
+    observed_at: observed,
+    answers: answers as unknown as Record<string, unknown>,
+  }), [category, title, building, locationStatus, location, description, observed, answers])
+
+  useEffect(() => {
+    if (!draftReady || !currentUserId || created || saving) return
+    const fingerprint = draftFingerprint(draftPayload)
+    if (lastDraftFingerprint.current === fingerprint) return
+    if (!category && !title.trim() && !description.trim() && !building.trim() && !draftId) return
+    lastDraftFingerprint.current = fingerprint
+    const base = draftId && draftVersion !== null ? { id: draftId, version: draftVersion } : null
+    const saved = saveLocalDraft(currentUserId, draftPayload, { base })
+    setLocalDraftSavedAt(saved.saved_at)
+  }, [draftReady, draftPayload, currentUserId, created, saving, category, title, description, building, draftId, draftVersion])
 
   const submit = async () => {
-    if (!valid || saving || created || draftBusy) return
+    if (!valid || saving || created || draftBusy || draftConflict) return
     setSaving(true)
     setError('')
     try {
@@ -828,6 +856,8 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
       const errObj = err as { error?: { code?: string; status?: number; details?: Array<{ field: string; reason: string }> } }
       if (errObj?.error?.code === 'unauthenticated' || errObj?.error?.status === 401) {
         setError('Phiên đăng nhập đã hết hạn (401). Dữ liệu form và bản nháp cục bộ của bạn vẫn được giữ nguyên — hãy đăng nhập lại để gửi.')
+      } else if (errObj?.error?.code === 'draft_conflict') {
+        setDraftConflict('Bản nháp đã thay đổi ở phiên khác. Chọn bản muốn tiếp tục.')
       } else if (errObj?.error?.code === 'idempotency_conflict' || errObj?.error?.status === 409) {
         setError('Xung đột mã gửi chống lặp (409 Idempotency). Dữ liệu form vẫn được giữ nguyên — hãy kiểm tra và bấm gửi lại.')
       } else if (errObj?.error?.code === 'validation_error' || errObj?.error?.status === 422) {
@@ -840,6 +870,8 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
       setSaving(false)
     }
   }
+
+  if (!draftReady) return <Loading />
 
   return (
     <>
@@ -864,11 +896,11 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
             : 'Nháp cục bộ tự lưu khi nhập (hiệu lực 24 giờ) · bấm Lưu nháp để đồng bộ máy chủ.'}
         </span>
         <div className="m-draft-actions">
-          <button type="button" className="m-button secondary" disabled={draftBusy} onClick={saveDraftNow}>
+          <button type="button" className="m-button secondary" disabled={draftBusy || saving || !!draftConflict} onClick={saveDraftNow}>
             {draftBusy ? 'Đang lưu nháp…' : 'Lưu nháp'}
           </button>
-          {draftVersion !== null && (
-            <button type="button" className="m-button secondary" disabled={draftBusy} onClick={clearDraft}>
+          {(draftVersion !== null || localDraftSavedAt) && (
+            <button type="button" className="m-button secondary" disabled={draftBusy || saving || !!draftConflict} onClick={clearDraft}>
               Xóa nháp
             </button>
           )}
@@ -884,10 +916,13 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
       {draftConflict && (
         <div className="m-alert-box conflict" role="alert">
           <AlertCircle size={18} style={{ float: 'left', marginRight: '8px' }} />
-          <strong>Xung đột bản nháp (409 Draft Conflict):</strong>
-          <p style={{ margin: '4px 0 8px' }}>{draftConflict.message}</p>
-          <button type="button" className="m-button secondary" onClick={reloadLatestDraft}>
+          <strong>Kiểm tra bản nháp</strong>
+          <p style={{ margin: '4px 0 8px' }}>{draftConflict}</p>
+          <button type="button" className="m-button secondary" disabled={draftBusy} onClick={() => resolveDraftConflict(false)}>
             <RefreshCw size={14} /> Tải bản nháp mới nhất
+          </button>
+          <button type="button" className="m-button secondary" disabled={draftBusy} onClick={() => resolveDraftConflict(true)}>
+            Giữ phần đang soạn
           </button>
         </div>
       )}
@@ -1248,7 +1283,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                 </button>
                 <button
                   className="m-button primary"
-                  disabled={saving}
+                  disabled={saving || (!created && (draftBusy || !!draftConflict))}
                   onClick={created ? onDone : submit}
                 >
                   {created ? 'Xem báo cáo' : saving ? 'Đang gửi…' : 'Gửi báo cáo'}{' '}

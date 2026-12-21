@@ -190,6 +190,11 @@ class IncidentSummary(BaseModel):
     overdue: bool = False
 
 
+class ReporterIncidentCounts(BaseModel):
+    total: int
+    active: int
+
+
 class IncidentPage(BaseModel):
     items: list[IncidentSummary]
     next_cursor: str | None

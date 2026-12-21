@@ -46,6 +46,10 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-campus}:${POSTGRES_PASSWORD:?Generate .env first}@postgres:5432/${POSTGRES_DB:-campus_incident_management}
       EVIDENCE_DIR: /app/private_evidence
+      CIM_INTERNAL_SERVICE_BEARER_TOKENS: ${CIM_INTERNAL_SERVICE_BEARER_TOKENS:-}
+      CIM_WEBHOOK_HMAC_SECRET: ${CIM_WEBHOOK_HMAC_SECRET:-}
+      CIM_SMTP_HOST: ${CIM_SMTP_HOST:-}
+      CIM_SMTP_PORT: ${CIM_SMTP_PORT:-1025}
       CORS_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173"]'
     ports:
       - "127.0.0.1:8000:8000"
@@ -59,6 +63,35 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+  worker:
+    profiles: ["automation"]
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-campus}:${POSTGRES_PASSWORD:?Generate .env first}@postgres:5432/${POSTGRES_DB:-campus_incident_management}
+      CIM_INTERNAL_SERVICE_BEARER_TOKENS: ${CIM_INTERNAL_SERVICE_BEARER_TOKENS:-}
+      CIM_WEBHOOK_HMAC_SECRET: ${CIM_WEBHOOK_HMAC_SECRET:-}
+      CIM_OUTBOX_WEBHOOK_URL: http://n8n:5678/webhook/events
+      CIM_OUTBOX_HEARTBEAT_PATH: /tmp/cim-worker-heartbeat.json
+    depends_on:
+      backend:
+        condition: service_healthy
+      n8n:
+        condition: service_healthy
+    command:
+      - sh
+      - -ec
+      - |
+        : "$${CIM_WEBHOOK_HMAC_SECRET:?Set CIM_WEBHOOK_HMAC_SECRET in .env}"
+        : "$${CIM_INTERNAL_SERVICE_BEARER_TOKENS:?Set CIM_INTERNAL_SERVICE_BEARER_TOKENS in .env}"
+        exec python -m app.automation.run_worker --supervised
+    restart: "on-failure:3"
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.automation.run_worker", "--healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
   frontend:
     build: ./frontend
@@ -96,7 +129,7 @@ services:
     volumes:
       - n8n_data:/home/node/.n8n
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz/readiness').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 10

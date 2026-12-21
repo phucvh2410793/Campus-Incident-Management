@@ -1,5 +1,6 @@
 import { HistoryDetails } from './HistoryDetails.tsx'
 import { AttachmentList } from './AttachmentList.tsx'
+import { CursorPager, INCIDENT_PAGE_SIZE } from './CursorPager.tsx'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import {
   Activity,
@@ -72,6 +73,8 @@ export function StaffWorkspace({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
+  const [cursors, setCursors] = useState<Array<string | undefined>>([undefined])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [status, setStatus] = useState<Status | 'all'>('all')
   const [categoryFilter, setCategoryFilter] = useState<string>('all')
   const [priorityFilter, setPriorityFilter] = useState<'all' | 'p1' | 'p2' | 'p3'>('all')
@@ -83,6 +86,8 @@ export function StaffWorkspace({
   const [catalogCategories, setCatalogCategories] = useState<CatalogCategory[]>([])
   const [catalogDepartments, setCatalogDepartments] = useState<CatalogDepartment[]>([])
   const [adapterMode, setAdapterMode] = useState<AdapterMode>(() => staffApiAdapter.getMode())
+  const cursor = cursors.at(-1)
+  const resetPage = () => setCursors([undefined])
 
   useEffect(() => {
     if (!initialIncidentId || page === 'inbox') return
@@ -101,6 +106,7 @@ export function StaffWorkspace({
   }, [initialIncidentId, page])
 
   const refresh = () => {
+    resetPage()
     setLoading(true)
     setRevision((value) => value + 1)
   }
@@ -110,6 +116,7 @@ export function StaffWorkspace({
     demoClient.setAdapterMode(nextMode)
     setSelected(null)
     setAdapterMode(nextMode)
+    resetPage()
     setLoading(true)
     setRevision((value) => value + 1)
   }
@@ -125,6 +132,7 @@ export function StaffWorkspace({
     setHandlerFilter('')
     setDateFrom('')
     setDateTo('')
+    resetPage()
     setLoading(true)
     setRevision((value) => value + 1)
   }
@@ -146,9 +154,12 @@ export function StaffWorkspace({
   }, [revision, adapterMode])
 
   useEffect(() => {
+    if (page === 'inbox') return
     let active = true
+    setLoading(true)
     const apiFilters: StaffQueueParams = {}
     if (page === 'queue') {
+      if (search.trim()) apiFilters.search = search.trim()
       if (handlerFilter) apiFilters.handler_id = handlerFilter
       if (dateFrom) apiFilters.reported_from = dateFrom
       if (dateTo) apiFilters.reported_to = dateTo
@@ -165,14 +176,23 @@ export function StaffWorkspace({
         apiFilters.department_id = scopeFilter
       }
     }
-    Promise.all([
-      demoClient.staffIncidents(apiFilters),
-      page === 'overview' ? demoClient.staffIncidents({ queue: 'awaiting_information' }) : [],
-    ])
-      .then(([data, waiting]) => {
+    const load = async () => {
+      if (page === 'queue') {
+        const result = await demoClient.staffIncidentPage({ ...apiFilters, limit: INCIDENT_PAGE_SIZE, cursor })
+        return { items: result.items, waiting: [], next: result.next_cursor }
+      }
+      const [records, waiting] = await Promise.all([
+        demoClient.staffIncidents(),
+        demoClient.staffIncidents({ queue: 'awaiting_information' }),
+      ])
+      return { items: records, waiting, next: null }
+    }
+    load()
+      .then((data) => {
         if (active) {
-          setItems(data)
-          setAwaitingInformation(waiting)
+          setItems(data.items)
+          setAwaitingInformation(data.waiting)
+          setNextCursor(data.next)
           setError('')
         }
       })
@@ -185,7 +205,7 @@ export function StaffWorkspace({
     return () => {
       active = false
     }
-  }, [revision, user.id, user.role, adapterMode, page, status, categoryFilter, priorityFilter, scopeFilter, handlerFilter, dateFrom, dateTo])
+  }, [revision, user.id, user.role, adapterMode, page, status, categoryFilter, priorityFilter, scopeFilter, handlerFilter, dateFrom, dateTo, cursor, search])
 
   useEffect(() => {
     let active = true
@@ -207,11 +227,6 @@ export function StaffWorkspace({
       mockN7StaffRoleApi.getSlaStatus(item).state === 'overdue'
   )
   const working = items.filter((item) => item.status === 'in_progress')
-  const visible = items.filter(
-    (item) =>
-      (status === 'all' || item.status === status) &&
-      `${item.title} ${item.id} ${item.building}`.toLowerCase().includes(search.toLowerCase())
-  )
 
   if (page === 'inbox') {
     return (
@@ -364,7 +379,7 @@ export function StaffWorkspace({
           <div className="m-section-heading">
             <div>
               <h2>Danh sách sự cố</h2>
-              <p>{visible.length} kết quả trong phạm vi của bạn</p>
+              <p>{items.length} kết quả trên trang này</p>
             </div>
           </div>
           <div className="m-toolbar" style={{ flexWrap: 'wrap' }}>
@@ -372,7 +387,8 @@ export function StaffWorkspace({
               <Search size={18} />
               <input
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                maxLength={160}
+                onChange={(event) => { resetPage(); setSearch(event.target.value) }}
                 placeholder="Tìm tiêu đề, vị trí hoặc mã sự cố"
               />
             </label>
@@ -381,6 +397,7 @@ export function StaffWorkspace({
               value={categoryFilter}
               onChange={(event) => {
                 setLoading(true)
+                resetPage()
                 setCategoryFilter(event.target.value)
               }}
             >
@@ -396,6 +413,7 @@ export function StaffWorkspace({
               value={status}
               onChange={(event) => {
                 setLoading(true)
+                resetPage()
                 setStatus(event.target.value as Status | 'all')
               }}
             >
@@ -411,6 +429,7 @@ export function StaffWorkspace({
               value={priorityFilter}
               onChange={(event) => {
                 setLoading(true)
+                resetPage()
                 setPriorityFilter(event.target.value as 'all' | 'p1' | 'p2' | 'p3')
               }}
             >
@@ -424,6 +443,7 @@ export function StaffWorkspace({
               value={scopeFilter}
               onChange={(event) => {
                 setLoading(true)
+                resetPage()
                 setScopeFilter(event.target.value)
               }}
             >
@@ -441,16 +461,16 @@ export function StaffWorkspace({
                   </option>
                 ))}
             </select>
-            <select aria-label="Lọc theo người xử lý" value={handlerFilter} onChange={event => { setLoading(true); setHandlerFilter(event.target.value) }}>
+            <select aria-label="Lọc theo người xử lý" value={handlerFilter} onChange={event => { resetPage(); setHandlerFilter(event.target.value) }}>
               <option value="">Tất cả người xử lý</option>
               {queueHandlers.map(item => <option key={item.id} value={item.id}>{item.display_name}</option>)}
             </select>
-            <label>Từ ngày (UTC) <input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => { setLoading(true); setDateFrom(event.target.value) }} /></label>
-            <label>Đến ngày (UTC) <input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { setLoading(true); setDateTo(event.target.value) }} /></label>
+            <label>Từ ngày (UTC) <input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => { resetPage(); setDateFrom(event.target.value) }} /></label>
+            <label>Đến ngày (UTC) <input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { resetPage(); setDateTo(event.target.value) }} /></label>
           </div>
-          {visible.length ? (
+          {items.length ? (
             <div className="m-incident-list">
-              {visible.map((item) => (
+              {items.map((item) => (
                 <IncidentRow key={item.id} item={item} onClick={() => setSelected(item)} />
               ))}
             </div>
@@ -461,6 +481,9 @@ export function StaffWorkspace({
               <p>Thử thay đổi từ khóa hoặc trạng thái lọc.</p>
             </div>
           )}
+          <CursorPager page={cursors.length} hasNext={Boolean(nextCursor)}
+            onPrevious={() => setCursors(cursors.slice(0, -1))}
+            onNext={() => { if (nextCursor) setCursors([...cursors, nextCursor]) }} />
         </section>
       )}
 

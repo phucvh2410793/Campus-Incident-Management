@@ -34,6 +34,7 @@ export interface ReporterIncidentParams {
   status?: Status
   limit?: number
   cursor?: string
+  search?: string
 }
 
 export class ReporterApiAdapter {
@@ -283,6 +284,7 @@ export class ReporterApiAdapter {
       if (params.cursor) query.set('cursor', params.cursor)
       if (params.status) query.set('status', params.status)
       if (params.category) query.set('category', params.category)
+      if (params.search) query.set('search', params.search)
       query.set('reporter_id', reporterId)
 
       const res = await fetch(`${this.baseUrl}/incidents?${query.toString()}`, {
@@ -300,6 +302,13 @@ export class ReporterApiAdapter {
     }
 
     return mockN6ReporterApi.getMyIncidents(reporterId, params)
+  }
+
+  async getMyIncidentCounts(reporterId: string): Promise<{ total: number; active: number }> {
+    if (this.mode === 'mock') return mockN6ReporterApi.getMyIncidentCounts(reporterId)
+    const res = await fetch(`${this.baseUrl}/incidents/mine/counts`, { headers: this.authHeaders() })
+    if (!res.ok) await this.handleFetchError(res)
+    return await res.json()
   }
 
   /**

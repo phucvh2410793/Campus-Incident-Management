@@ -128,6 +128,10 @@ export interface PermissionStatus {
 }
 
 export interface CursorPaginationParams {
+  handler_id?: string
+  reported_from?: string
+  reported_to?: string
+  queue?: 'awaiting_information' | 'unassigned'
   limit?: number
   cursor?: string
   status?: Status
@@ -330,7 +334,8 @@ class N7StaffRoleMockApi {
    */
   async getStaffQueueWithCursor(
     user: UserSummary,
-    params?: CursorPaginationParams
+    params?: CursorPaginationParams,
+    hasOpenRequest?: (incidentId: string) => Promise<boolean>,
   ): Promise<CursorPaginatedResult<IncidentResponse>> {
     if (user.role === 'reporter' || !['handler', 'department_manager', 'administrator'].includes(user.role)) {
       throw ErrorPresets.forbidden('truy cập bảng điều khiển nhân viên')
@@ -392,6 +397,18 @@ class N7StaffRoleMockApi {
       } else if (params.tab === 'manager-sla' || params.tab === 'admin-sla') {
         list = list.filter((i) => ['overdue', 'warning'].includes(this.getSlaStatus(i).state))
       }
+    }
+
+    if (params?.handler_id) list = list.filter((inc) => inc.assigned_handler_id === params.handler_id)
+    const { reported_from: from, reported_to: to } = params ?? {}
+    if (from) list = list.filter((inc) => inc.reported_at.slice(0, 10) >= from)
+    if (to) list = list.filter((inc) => inc.reported_at.slice(0, 10) <= to)
+    if (params?.queue === 'unassigned') {
+      list = list.filter((inc) => !inc.assigned_handler_id && ['reported', 'assigned'].includes(inc.status))
+    } else if (params?.queue === 'awaiting_information' && hasOpenRequest) {
+      list = list.filter((inc) => !['resolved', 'closed'].includes(inc.status))
+      const hasRequest = await Promise.all(list.map((inc) => hasOpenRequest(inc.id)))
+      list = list.filter((_, index) => hasRequest[index])
     }
 
     // Sắp xếp ổn định theo contract: reported_at DESC, id DESC

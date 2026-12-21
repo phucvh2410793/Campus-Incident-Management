@@ -46,6 +46,44 @@ def make_incident(db_session, reporter_id, number, **overrides):
     return incident
 
 
+def test_search_and_owner_filters_apply_before_pagination(
+    client, db_session, test_user, auth_headers
+):
+    admin, admin_headers = make_user(client, db_session, "administrator")
+    endpoint = "/api/v1/incidents"
+    searched = [
+        make_incident(db_session, test_user.id, number, title=f"Phòng 100% · {number}")
+        for number in (90, 91, 92)
+    ]
+    make_incident(db_session, test_user.id, 93, title="Phòng 1000")
+    admin_resolved = make_incident(db_session, admin.id, 94, title="Phòng 100%", status="resolved")
+
+    params = {"search": "PHÒNG 100%", "reporter_id": str(test_user.id), "limit": 2}
+    first = client.get(endpoint, params=params, headers=admin_headers)
+    assert first.status_code == 200, first.text
+    assert [item["id"] for item in first.json()["items"]] == [
+        str(incident.id) for incident in reversed(searched[1:])
+    ]
+    cursor = first.json()["next_cursor"]
+    assert cursor is not None
+    second = client.get(endpoint, params={**params, "cursor": cursor}, headers=admin_headers)
+    assert [item["id"] for item in second.json()["items"]] == [str(searched[0].id)]
+    assert second.json()["next_cursor"] is None
+
+    own = client.get(endpoint, params={"reporter_id": str(admin.id)}, headers=auth_headers)
+    assert own.json()["items"] == []
+    lookup = client.get(endpoint, params={"search": str(admin_resolved.id)}, headers=admin_headers)
+    assert [item["id"] for item in lookup.json()["items"]] == [str(admin_resolved.id)]
+    assert client.get(f"{endpoint}/mine/counts", headers=auth_headers).json() == {
+        "total": 4,
+        "active": 4,
+    }
+    assert client.get(f"{endpoint}/mine/counts", headers=admin_headers).json() == {
+        "total": 1,
+        "active": 0,
+    }
+
+
 def test_list_scope_and_detail_hide_outside_records(client, db_session, test_user, auth_headers):
     department = Department(id=uuid4(), name=f"Test department {uuid4().hex}")
     other_department = Department(id=uuid4(), name=f"Other department {uuid4().hex}")
