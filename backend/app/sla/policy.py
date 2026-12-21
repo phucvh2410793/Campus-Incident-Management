@@ -10,6 +10,12 @@ ACKNOWLEDGEMENT_SLA = {
 }
 
 REVIEW_ALERT_SLA = timedelta(minutes=15)
+CATEGORY_REVIEW_SLA = {
+    "facility_damage": timedelta(minutes=30),
+    "sanitation": timedelta(minutes=30),
+    "student_service": timedelta(hours=1),
+    "lost_found": timedelta(hours=2),
+}
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -45,11 +51,16 @@ def should_escalate(
     return now_utc >= deadline
 
 
-def calculate_review_deadline(reported_at: datetime) -> datetime:
+def calculate_review_deadline(reported_at: datetime, category: str | None = None) -> datetime:
     """Deadline for reviewing an incident that needs manual triage."""
-    return _as_utc(reported_at) + REVIEW_ALERT_SLA
+    return _as_utc(reported_at) + CATEGORY_REVIEW_SLA.get(category, REVIEW_ALERT_SLA)
 
 
-def should_alert_for_review(reported_at: datetime, now: datetime, triage_required: bool) -> bool:
+def should_alert_for_review(
+    reported_at: datetime,
+    now: datetime,
+    triage_required: bool,
+    category: str | None = None,
+) -> bool:
     """Signal a review when a triage case has waited past its deadline."""
-    return triage_required and _as_utc(now) >= calculate_review_deadline(reported_at)
+    return triage_required and _as_utc(now) >= calculate_review_deadline(reported_at, category)
