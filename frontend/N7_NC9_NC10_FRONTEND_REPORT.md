@@ -35,13 +35,13 @@
 
 ### 2.4 Dashboard Tổng quan (`/staff/dashboard`)
 - Ghi rõ **Kỳ dữ liệu: Toàn bộ hồ sơ đang mở trong phạm vi quyền hạn** và nguồn dữ liệu (**API Thật (DB)** hoặc **Mock Adapter**).
-- 4 chỉ số tính trực tiếp từ tập hồ sơ theo quyền: **Chưa tiếp nhận**, **Chờ phân loại / bổ sung**, **Quá hạn SLA**, **Đang xử lý / Hoàn tất**.
+- Bốn chỉ số theo phạm vi quyền gồm **Chưa tiếp nhận**, **Chờ bổ sung**, **Quá hạn SLA** và **Đang xử lý / Hoàn tất**. Số chờ bổ sung lấy từ hàng đợi `awaiting_information`, gồm cả hồ sơ đã phân công còn yêu cầu mở.
 
 ---
 
-## 3. Ghi nhận giới hạn còn lại (Minh bạch nghiệm thu)
-- Bộ kiểm thử tự động xác minh toàn bộ contract HTTP cho API thật bằng mock `fetch` và kiểm thử luồng đầy đủ trên Mock Adapter; khi chạy trình duyệt thực tế với Docker Compose, cần đảm bảo các nhánh backend N1/N2/N3/N4/N5 đều đã migrate đầy đủ (`alembic upgrade head`).
-- Không phát hiện lỗi chặn demo trong phạm vi Frontend N7.
+## 3. Kiểm thử trên Chrome
+
+Trên bản ghép dùng PostgreSQL, administrator lọc báo cáo mất thẻ, yêu cầu bổ sung và đính chính sang A2 bằng mã danh mục. Dashboard tăng số chờ bổ sung khi có yêu cầu mở và giảm sau khi reporter trả lời từ liên kết trong inbox. Ca nghiệm thu tiếp tục qua API triage và phân công, handler mở deep link trên Chrome mobile để tiếp nhận và xử lý, reporter xác nhận kết quả, rồi administrator đóng và mở lại qua API. Bộ test adapter kiểm thêm trường hợp hồ sơ `assigned`, xung đột `409` và quyền sau chuyển bộ phận.
 
 ---
 

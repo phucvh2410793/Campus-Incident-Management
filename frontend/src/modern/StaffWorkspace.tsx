@@ -30,7 +30,7 @@ import { demoClient } from '../api/demo-client.ts'
 import { departmentName, handlerName, realDepartmentId, staffApiAdapter, type AdapterMode } from '../api/staff-api-adapter.ts'
 import type { ReporterFeedbackState } from '../api/reporter-experience-adapter.ts'
 import type { StaffQueueParams } from '../api/staff-api-adapter.ts'
-import type { CatalogCategory, CatalogDepartment } from '../api/admin-catalog-adapter.ts'
+import type { CatalogCategory, CatalogDepartment, CatalogLocation } from '../api/admin-catalog-adapter.ts'
 import { DEPARTMENTS } from '../mocks/mock-users.ts'
 import { mockN7StaffRoleApi } from '../mocks/n7-role-mock-api.ts'
 import { errorText } from '../App.tsx'
@@ -66,6 +66,7 @@ export function StaffWorkspace({
   onQueue: () => void
 }) {
   const [items, setItems] = useState<IncidentResponse[]>([])
+  const [awaitingInformation, setAwaitingInformation] = useState<IncidentResponse[]>([])
   const [selected, setSelected] = useState<IncidentResponse | null>(null)
   const [revision, setRevision] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -164,11 +165,14 @@ export function StaffWorkspace({
         apiFilters.department_id = scopeFilter
       }
     }
-    demoClient
-      .staffIncidents(apiFilters)
-      .then((data) => {
+    Promise.all([
+      demoClient.staffIncidents(apiFilters),
+      page === 'overview' ? demoClient.staffIncidents({ queue: 'awaiting_information' }) : [],
+    ])
+      .then(([data, waiting]) => {
         if (active) {
           setItems(data)
+          setAwaitingInformation(waiting)
           setError('')
         }
       })
@@ -196,7 +200,6 @@ export function StaffWorkspace({
   const active = items.filter((item) => !['resolved', 'closed'].includes(item.status))
   const unacknowledged = active.filter((item) => !item.acknowledged_at)
   const overdueItems = active.filter((item) => mockN7StaffRoleApi.getSlaStatus(item).state === 'overdue')
-  const awaitingTriageOrInfo = active.filter((item) => item.triage_required || item.status === 'reported')
   const urgent = active.filter(
     (item) =>
       item.priority === 'p1' ||
@@ -276,9 +279,9 @@ export function StaffWorkspace({
               icon={FileText}
             />
             <Metric
-              label="Chờ phân loại / bổ sung"
-              value={awaitingTriageOrInfo.length}
-              note="Cần phân loại hoặc chờ phản hồi"
+              label="Chờ bổ sung"
+              value={awaitingInformation.length}
+              note="Đang chờ người báo trả lời"
               icon={AlertCircle}
             />
             <Metric
@@ -537,9 +540,21 @@ function StaffDetail({
   const [disposition, setDisposition] = useState<'invalid' | 'duplicate'>('invalid')
   const [duplicateId, setDuplicateId] = useState('')
   const [correctBuilding, setCorrectBuilding] = useState(item.building || '')
+  const [correctLocationId, setCorrectLocationId] = useState(item.location_id ?? '')
+  const [correctionLocations, setCorrectionLocations] = useState<CatalogLocation[]>([])
   const [correctLocationDetail, setCorrectLocationDetail] = useState(item.location_detail || '')
   const [comment, setComment] = useState('')
   const [visibility, setVisibility] = useState<'public' | 'internal'>('public')
+  const usesLocationCatalog = (detail?.location_status ?? item.location_status) != null
+
+  useEffect(() => {
+    if (action !== 'correct_location' || !usesLocationCatalog) return
+    let active = true
+    demoClient.getActiveLocations()
+      .then((locations) => { if (active) setCorrectionLocations(locations) })
+      .catch((err) => { if (active) setError(errorText(err)) })
+    return () => { active = false }
+  }, [action, usesLocationCatalog])
 
   // Bàn phím: Hỗ trợ phím Escape để đóng drawer nhanh
   useEffect(() => {
@@ -681,7 +696,7 @@ function StaffDetail({
       } else if (action === 'correct_location') {
         await demoClient.correctIncidentLocation(detail.id, {
           expected_version: version,
-          building: correctBuilding.trim(),
+          ...(usesLocationCatalog ? { location_id: correctLocationId } : { building: correctBuilding.trim() }),
           location_detail: correctLocationDetail.trim() || null,
           reason: reason.trim(),
         })
@@ -1039,6 +1054,7 @@ function StaffDetail({
                       label="Đính chính vị trí sự cố"
                       onClick={() => {
                         setCorrectBuilding(detail.building || '')
+                        setCorrectLocationId(detail.location_id ?? '')
                         setCorrectLocationDetail(detail.location_detail || '')
                         setAction('correct_location')
                       }}
@@ -1173,11 +1189,16 @@ function StaffDetail({
                     <>
                       <label className="m-field">
                         Tòa nhà / khu vực mới <b>*</b>
-                        <input
-                          value={correctBuilding}
-                          onChange={(event) => setCorrectBuilding(event.target.value)}
-                          placeholder="Ví dụ: Tòa nhà A2"
-                        />
+                        {usesLocationCatalog ? (
+                          <select value={correctLocationId} onChange={(event) => setCorrectLocationId(event.target.value)}>
+                            <option value="">Chọn vị trí</option>
+                            {correctionLocations.map((location) => (
+                              <option key={location.code} value={location.code}>{location.name}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input value={correctBuilding} onChange={(event) => setCorrectBuilding(event.target.value)} />
+                        )}
                       </label>
                       <label className="m-field">
                         Vị trí chi tiết mới

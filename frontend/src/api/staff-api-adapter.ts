@@ -75,7 +75,8 @@ export interface StaffQueueParams {
 
 export interface LocationCorrectionInput {
   expected_version: number
-  building: string
+  building?: string
+  location_id?: string
   location_detail: string | null
   reason: string
 }
@@ -85,6 +86,8 @@ export interface LocationCorrectionResult {
   building: string
   location_detail: string | null
   version: number
+  location_id?: string | null
+  location_status?: IncidentResponse['location_status']
 }
 
 export interface PaginatedResult<T> {
@@ -335,7 +338,7 @@ class StaffApiAdapter {
       return items
     }
     const items = await mockN7StaffRoleApi.getStaffQueue(actor, filters)
-    return items.filter((item) => {
+    const matching = items.filter((item) => {
       if (filters.category && item.category !== filters.category) return false
       if (filters.triage_required !== undefined && item.triage_required !== filters.triage_required) {
         return false
@@ -345,10 +348,12 @@ class StaffApiAdapter {
       if (filters.reported_from && day < filters.reported_from) return false
       if (filters.reported_to && day > filters.reported_to) return false
       if (filters.queue === 'unassigned' && (item.assigned_handler_id || !['reported', 'assigned'].includes(item.status))) return false
-      if (filters.queue === 'awaiting_information') return false
       if (filters.sla_state === 'overdue' && (!item.acknowledgment_deadline_at || item.acknowledged_at || new Date(item.acknowledgment_deadline_at).getTime() >= Date.now())) return false
       return true
     })
+    if (filters.queue !== 'awaiting_information') return matching
+    const feedback = await Promise.all(matching.map((item) => reporterExperienceAdapter.getFeedback(item.id, actor)))
+    return matching.filter((_, index) => feedback[index].info_requests.some((request) => request.status === 'open'))
   }
 
   /**
@@ -775,7 +780,9 @@ class StaffApiAdapter {
     input: LocationCorrectionInput,
     actor: UserSummary
   ): Promise<LocationCorrectionResult> {
-    if (!input.building.trim() || input.reason.trim().length < 5) {
+    const building = input.building?.trim()
+    const locationId = input.location_id?.trim()
+    if ((!building && !locationId) || input.reason.trim().length < 5) {
       throw {
         error: {
           code: 'validation_error',
@@ -790,7 +797,8 @@ class StaffApiAdapter {
         headers: this.authHeaders(),
         body: JSON.stringify({
           expected_version: input.expected_version,
-          building: input.building.trim(),
+          building,
+          location_id: locationId,
           location_detail: input.location_detail?.trim() || null,
           reason: input.reason.trim(),
         }),
@@ -799,39 +807,27 @@ class StaffApiAdapter {
       return await res.json()
     }
 
-    const current = await mockN7StaffRoleApi.getIncidentDetail(id, actor)
-    if (['resolved', 'closed'].includes(current.status)) {
-      throw {
-        error: {
-          code: 'invalid_transition',
-          message: 'Không thể đính chính vị trí khi sự cố đã giải quyết hoặc đã đóng.',
-          status: 409,
-        },
-      }
+    const location = locationId
+      ? (await adminCatalogAdapter.getActiveLocations()).find((item) => item.code === locationId)
+      : undefined
+    if (locationId && !location) {
+      throw { error: { code: 'invalid_location', message: 'Vị trí đã chọn không còn khả dụng.', status: 422 } }
     }
-    if (current.version !== input.expected_version) {
-      throw {
-        error: {
-          code: 'version_conflict',
-          message: `Xung đột phiên bản (409): Hồ sơ đang ở v${current.version}, không khớp v${input.expected_version}.`,
-          status: 409,
-        },
-      }
-    }
-    await mockN7StaffRoleApi.addComment(
-      id,
-      {
-        body: `[Đính chính vị trí] ${input.building.trim()}${input.location_detail ? ` · ${input.location_detail.trim()}` : ''} — Lý do: ${input.reason.trim()}`,
-        visibility: 'public',
-        expected_version: input.expected_version,
-      },
-      actor
-    )
+    const correctedBuilding = location?.name ?? building ?? ''
+    const current = await mockN7StaffRoleApi.correctLocation(id, {
+      expected_version: input.expected_version,
+      building: correctedBuilding,
+      location_id: locationId,
+      location_detail: input.location_detail?.trim() || null,
+      reason: input.reason.trim(),
+    }, actor)
     return {
       incident_id: id,
-      building: input.building.trim(),
-      location_detail: input.location_detail?.trim() || null,
-      version: current.version + 1,
+      building: current.building,
+      location_detail: current.location_detail,
+      location_id: current.location_id,
+      location_status: current.location_status,
+      version: current.version,
     }
   }
 

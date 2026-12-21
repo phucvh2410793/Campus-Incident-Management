@@ -64,6 +64,9 @@ const infoReq = await demoClient.requestIncidentInfo(target.id, {
   text: 'Vui lòng chụp rõ hơn vị trí ống nối bị rò trên trần phòng thí nghiệm.',
 })
 assert.equal(infoReq.status, 'open')
+const awaitingInformation = await demoClient.staffIncidents({ queue: 'awaiting_information' })
+assert.ok(awaitingInformation.some((item) => item.id === target.id && item.status === 'assigned'))
+assert.ok(awaitingInformation.every((item) => item.id === target.id))
 
 // 2.2 Đính chính vị trí sự cố (N4)
 const corrected = await demoClient.correctIncidentLocation(target.id, {
@@ -120,8 +123,11 @@ try {
       )
     }
     if (url.includes('/location-correction')) {
+      const body = JSON.parse(String(init?.body))
+      assert.equal(body.location_id, 'A2')
+      assert.equal(body.building, undefined)
       return new Response(
-        JSON.stringify({ incident_id: target.id, building: 'Tòa A2', location_detail: 'A2-101', version: 3 }),
+        JSON.stringify({ incident_id: target.id, building: 'Tòa A2', location_id: 'A2', location_detail: 'A2-101', version: 3 }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       )
     }
@@ -131,7 +137,7 @@ try {
   await staffApiAdapter.requestInformation(target.id, { expected_version: 2, text: 'Cần thêm ảnh hiện trường' }, managerCsvc)
   await staffApiAdapter.correctLocation(
     target.id,
-    { expected_version: 2, building: 'Tòa A2', location_detail: 'A2-101', reason: 'Đính chính sau khi khảo sát hiện trường' },
+    { expected_version: 2, location_id: 'A2', location_detail: 'A2-101', reason: 'Đính chính sau khi khảo sát hiện trường' },
     managerCsvc
   )
   assert.ok(seenUrls.some((u) => u.includes(`POST /api/v1/incidents/${target.id}/info-requests`)))
