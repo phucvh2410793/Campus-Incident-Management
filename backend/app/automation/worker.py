@@ -8,7 +8,9 @@ Delivery guarantee is *at-least-once*: the business side (n8n handler and backen
 ``/internal/*``) must stay idempotent on ``event_id``.
 """
 
+import json
 import logging
+import os
 import signal
 import threading
 import time
@@ -16,6 +18,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Self
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -74,6 +77,8 @@ class OutboxWorkerStub:
         max_backoff_seconds: int = 300,
         requeue_on_start: bool = True,
         sleep: Callable[[float], None] = time.sleep,
+        heartbeat_path: str | Path | None = None,
+        lease_reap_interval_seconds: float = 60.0,
     ) -> None:
         self.session_factory = session_factory
         self.dispatcher = dispatcher
@@ -85,6 +90,17 @@ class OutboxWorkerStub:
         self.worker_id = worker_id or f"worker-{uuid.uuid4().hex[:8]}"
         self._sleep = sleep
         self._stop = threading.Event()
+        self.heartbeat_path = Path(heartbeat_path) if heartbeat_path else None
+        self.lease_reap_interval_seconds = max(0.0, lease_reap_interval_seconds)
+        self._totals = {
+            "cycles": 0,
+            "claimed": 0,
+            "processed": 0,
+            "failed": 0,
+            "dead_lettered": 0,
+            "recovered": 0,
+            "restarts": 0,
+        }
 
         if self.dispatcher is None:
             logger.warning(
@@ -109,8 +125,41 @@ class OutboxWorkerStub:
             backoff_base_seconds=settings.backoff_base_seconds,
             max_backoff_seconds=settings.max_backoff_seconds,
             worker_id=settings.worker_id,
+            heartbeat_path=settings.heartbeat_path,
+            lease_reap_interval_seconds=settings.lease_reap_interval_seconds,
             **kwargs,  # type: ignore[arg-type]
         )
+
+    def write_heartbeat(
+        self,
+        *,
+        status: str = "running",
+        restarts: int | None = None,
+        last_error: str | None = None,
+    ) -> dict[str, object]:
+        """Write an atomic JSON heartbeat snapshot for external supervision."""
+        if restarts is not None:
+            self._totals["restarts"] = restarts
+        payload: dict[str, object] = {
+            "worker_id": self.worker_id,
+            "pid": os.getpid(),
+            "status": status,
+            "last_heartbeat_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "cycles": self._totals["cycles"],
+            "claimed": self._totals["claimed"],
+            "processed": self._totals["processed"],
+            "failed": self._totals["failed"],
+            "dead_lettered": self._totals["dead_lettered"],
+            "recovered": self._totals["recovered"],
+            "restarts": self._totals["restarts"],
+            "last_error": sanitize_error_message(last_error) if last_error else None,
+        }
+        if self.heartbeat_path is not None:
+            self.heartbeat_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = self.heartbeat_path.with_suffix(self.heartbeat_path.suffix + ".tmp")
+            tmp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            os.replace(tmp_path, self.heartbeat_path)
+        return payload
 
     # ------------------------------------------------------------------
     # Dispatch helpers
@@ -309,11 +358,13 @@ class OutboxWorkerStub:
 
         if self.requeue_on_start:
             try:
-                self.recover_interrupted_events()
+                self._totals["recovered"] += self.recover_interrupted_events()
             except Exception:  # noqa: BLE001
                 logger.exception("Worker %s could not recover interrupted events", self.worker_id)
 
         cycles = 0
+        last_reap_monotonic = time.monotonic()
+        self.write_heartbeat(status="running")
         logger.info(
             "Outbox worker %s started (batch=%d, lease=%ds)",
             self.worker_id,
@@ -322,8 +373,21 @@ class OutboxWorkerStub:
         )
 
         while not self._stop.is_set():
+            cycle_error: str | None = None
             try:
+                if (
+                    self.lease_reap_interval_seconds > 0
+                    and (time.monotonic() - last_reap_monotonic) >= self.lease_reap_interval_seconds
+                ):
+                    self._totals["recovered"] += self.recover_interrupted_events()
+                    last_reap_monotonic = time.monotonic()
+
                 counts = self.run_cycle()
+                self._totals["cycles"] += 1
+                self._totals["claimed"] += counts.claimed
+                self._totals["processed"] += counts.processed
+                self._totals["failed"] += counts.failed
+                self._totals["dead_lettered"] += counts.dead_lettered
                 if counts.claimed:
                     logger.info(
                         "Worker %s cycle: claimed=%d processed=%d retry=%d dead=%d",
@@ -333,15 +397,18 @@ class OutboxWorkerStub:
                         counts.failed,
                         counts.dead_lettered,
                     )
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                cycle_error = str(exc)
                 logger.exception("Worker %s cycle failed; retrying after backoff", self.worker_id)
 
+            self.write_heartbeat(status="running", last_error=cycle_error)
             cycles += 1
             if max_cycles is not None and cycles >= max_cycles:
                 break
             if not self._stop.is_set():
                 self._sleep(poll_interval_seconds)
 
+        self.write_heartbeat(status="stopped")
         logger.info("Outbox worker %s stopped", self.worker_id)
 
     def _install_signal_handlers(self) -> None:
