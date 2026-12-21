@@ -18,6 +18,7 @@ class EventType(StrEnum):
     INFORMATION_REQUESTED = "incident.information_requested"
     INFORMATION_REPLIED = "incident.information_replied"
     RESOLUTION_FEEDBACK = "incident.resolution_feedback"
+    LOCATION_CORRECTED = "incident.location_corrected"
     SLA_ESCALATED = "sla.escalated"
 
 
@@ -37,6 +38,7 @@ class InboxNotificationKind(StrEnum):
     INFORMATION_REQUESTED = "information_requested"
     INFORMATION_REPLIED = "information_replied"
     RESOLUTION_FEEDBACK = "resolution_feedback"
+    LOCATION_CORRECTED = "location_corrected"
 
 
 class EventEnvelope(BaseModel):

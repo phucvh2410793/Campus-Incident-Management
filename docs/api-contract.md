@@ -43,6 +43,7 @@ Xem [payload mẫu hợp lệ và sai cho N2-NC9](fixtures/n2-nc9-reports.json).
 | `POST /incidents/{id}/info-requests` | Nhân viên có quyền xử lý gửi `text` và `expected_version` khi hồ sơ còn mở. |
 | `POST /incidents/{id}/info-requests/{request_id}/reply` | Người tạo báo cáo gửi `text` và `expected_version` vào đúng yêu cầu. |
 | `POST /incidents/{id}/resolution-confirmation` | Người tạo báo cáo xác nhận `confirmed` hoặc `disagreed` cho lần xử lý hiện tại. Cần `expected_version` và lý do ít nhất 5 ký tự khi chưa đồng ý. |
+| `POST /incidents/{id}/location-correction` | Người tạo báo cáo hoặc nhân viên có quyền xử lý gửi `reason`, `expected_version` và `location_detail` nếu có. Với báo cáo chung, gửi `location_id` là mã vị trí đang hoạt động để cập nhật cả mã, nhãn và `location_status`. Với báo cáo cũ, gửi `building` dạng văn bản. Hồ sơ phải còn mở. Vị trí trước và sau khi sửa được lưu trong audit. Bên còn lại nhận thông báo `location_corrected`. |
 
 Retry với cùng ID nháp, version và payload trong 24 giờ trả lại incident đã tạo, ngay cả khi người dùng đã có nháp mới. Nếu nháp không còn đúng ID/version, trả `409 draft_conflict`. Các request tạo báo cáo thông thường không cần header `Draft-Version`.
 

@@ -9,12 +9,15 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from app.admin.models import Location
 from app.auth.policy import DraftPolicy, IncidentPolicy
 from app.automation.inbox import InboxService
-from app.automation.schemas import EventType
+from app.automation.repository import OutboxRepository
+from app.automation.schemas import EventEnvelope, EventType
 from app.incidents.experience_models import IncidentDraft, InformationRequest
 from app.incidents.models import Incident
 from app.incidents.router import CurrentPrincipal, DbSession, IncidentRoute, RequestId
+from app.incidents.schemas import LocationCode, LocationStatus
 from app.models import User
 from app.workflow.contracts import WorkflowViolation
 from app.workflow.models import AuditLog
@@ -142,6 +145,23 @@ class ConfirmationView(BaseModel):
     updated_at: datetime | None = None
 
 
+class LocationCorrectionInput(Input):
+    expected_version: int = Field(ge=1)
+    building: str | None = Field(default=None, min_length=1, max_length=120)
+    location_id: LocationCode | None = None
+    location_detail: str | None = Field(default=None, max_length=200)
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+class LocationView(BaseModel):
+    incident_id: UUID
+    building: str
+    location_detail: str | None
+    version: int
+    location_id: str | None = None
+    location_status: LocationStatus | None = None
+
+
 class FeedbackView(BaseModel):
     incident_id: UUID
     info_requests: list[InfoView]
@@ -181,13 +201,11 @@ def record_feedback(db, principal, incident, request_id, action, event_type, det
             },
         )
     )
-    InboxService(db).materialize_for_incident(
-        event_id=uuid4(),
-        event_type=event_type,
-        incident=incident,
-        occurred_at=datetime.now(UTC),
-        metadata={"actor_id": principal.user_id},
+    event = OutboxRepository(db).save_event(
+        EventEnvelope(event_type=event_type, incident_id=incident.id, request_id=request_id)
     )
+    event.payload = {**event.payload, "actor_id": principal.user_id}
+    InboxService(db).materialize_outbox_event(event)
     db.commit()
 
 
@@ -306,4 +324,81 @@ def confirm_resolution(
         f"resolution_{body.decision}",
         EventType.RESOLUTION_FEEDBACK,
     )
+    return result
+
+
+@router.post("/{incident_id}/location-correction", response_model=LocationView)
+def correct_location(
+    incident_id: UUID,
+    body: LocationCorrectionInput,
+    db: DbSession,
+    principal: CurrentPrincipal,
+    request_id: RequestId,
+):
+    incident = scoped_incident(db, principal, incident_id, version=body.expected_version)
+    is_reporter = str(incident.reporter_id) == principal.user_id
+    if not is_reporter and not IncidentPolicy().can_operate(principal, incident):
+        raise WorkflowViolation("forbidden", 403)
+    if incident.status in {"resolved", "closed"}:
+        raise WorkflowViolation("invalid_transition", 409)
+    before = {
+        "version": incident.version,
+        "building": incident.building,
+        "location_detail": incident.location_detail,
+    }
+    if incident.location_status is not None:
+        # General reports use catalog codes. Accept the old building field as a code, too.
+        location = db.scalar(
+            select(Location)
+            .where(
+                Location.code == (body.location_id or body.building), Location.is_active.is_(True)
+            )
+            .with_for_update(read=True)
+        )
+        if location is None:
+            raise WorkflowViolation("invalid_location", 422)
+        before.update(location_id=incident.location_id, location_status=incident.location_status)
+        incident.building = location.name
+        incident.location_id = location.code
+        incident.location_status = "known"
+    else:
+        if body.building is None or body.location_id is not None:
+            raise WorkflowViolation("invalid_location", 422)
+        incident.building = body.building
+    incident.location_detail = body.location_detail
+    incident.version += 1
+    after = {
+        "version": incident.version,
+        "building": incident.building,
+        "location_detail": incident.location_detail,
+        "reason": body.reason,
+    }
+    if incident.location_status is not None:
+        after.update(location_id=incident.location_id, location_status=incident.location_status)
+    db.add(
+        AuditLog(
+            incident_id=incident.id,
+            actor_id=UUID(principal.user_id),
+            action="location_corrected",
+            request_id=request_id,
+            before=before,
+            after=after,
+        )
+    )
+    InboxService(db).materialize_for_incident(
+        event_id=uuid4(),
+        event_type=EventType.LOCATION_CORRECTED,
+        incident=incident,
+        occurred_at=datetime.now(UTC),
+        metadata={"actor_id": principal.user_id},
+    )
+    result = LocationView(
+        incident_id=incident.id,
+        building=incident.building,
+        location_detail=incident.location_detail,
+        version=incident.version,
+        location_id=incident.location_id,
+        location_status=incident.location_status,
+    )
+    db.commit()
     return result
