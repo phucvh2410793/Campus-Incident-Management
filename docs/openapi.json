@@ -7466,10 +7466,31 @@
             "title": "Expected Version"
           },
           "building": {
-            "type": "string",
-            "maxLength": 120,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Building"
+          },
+          "location_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Id"
           },
           "location_detail": {
             "anyOf": [
@@ -7494,7 +7515,6 @@
         "type": "object",
         "required": [
           "expected_version",
-          "building",
           "reason"
         ],
         "title": "LocationCorrectionInput"
@@ -7665,6 +7685,33 @@
           "version": {
             "type": "integer",
             "title": "Version"
+          },
+          "location_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Id"
+          },
+          "location_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "known",
+                  "unknown",
+                  "not_applicable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Status"
           }
         },
         "type": "object",

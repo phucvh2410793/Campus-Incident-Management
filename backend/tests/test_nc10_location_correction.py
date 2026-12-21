@@ -15,8 +15,11 @@ import pytest
 from sqlalchemy import select
 
 from app.auth.security import hash_password
+from app.auth.seed_extension import seed_catalog
+from app.automation.models import InboxNotification, OutboxEvent
 from app.incidents.models import Incident
 from app.models import Department, User
+from app.rules.engine import MANUAL_QUEUE
 from app.workflow.models import AuditLog
 
 PASSWORD = "Nc10-location-test-123!"
@@ -128,6 +131,8 @@ def test_reporter_corrects_location_with_audit_and_inbox(client, case):
         "building": "Building B",
         "location_detail": "Floor 3",
         "version": 3,
+        "location_id": None,
+        "location_status": None,
     }
 
     reread = client.get(f"{INCIDENTS}/{incident_id}", headers=case.headers["reporter"])
@@ -166,6 +171,73 @@ def test_staff_corrects_location_and_reporter_is_notified(client, case):
     assert corrected.json()["version"] == 3
     assert "location_corrected" in inbox_kinds(client, case.headers["reporter"], incident_id)
     assert "location_corrected" not in inbox_kinds(client, case.headers["handler"], incident_id)
+
+
+def test_feedback_links_immediate_inbox_to_transactional_outbox(client, case):
+    incident_id = create_assigned_incident(client, case)
+    response = client.post(
+        f"{INCIDENTS}/{incident_id}/info-requests",
+        json={"expected_version": 2, "text": "Could you confirm the floor?"},
+        headers=case.headers["handler"],
+    )
+    assert response.status_code == 201, response.text
+    event = case.db.scalar(
+        select(OutboxEvent).where(
+            OutboxEvent.incident_id == UUID(incident_id),
+            OutboxEvent.event_type == "incident.information_requested",
+        )
+    )
+    assert event is not None and event.payload["actor_id"] == str(case.users["handler"].id)
+    assert "text" not in event.payload
+    notifications = case.db.scalars(
+        select(InboxNotification).where(InboxNotification.event_id == event.id)
+    ).all()
+    assert [notice.recipient_user_id for notice in notifications] == [case.users["reporter"].id]
+
+
+@pytest.mark.parametrize("original_location", ["A3", None])
+def test_general_report_correction_updates_catalog_and_preserves_original_location(
+    client, case, original_location
+):
+    seed_catalog(case.db)
+    if case.db.scalar(select(Department).where(Department.name == MANUAL_QUEUE)) is None:
+        case.db.add(Department(name=MANUAL_QUEUE))
+    case.db.flush()
+    original_status = "known" if original_location else "unknown"
+    reporter_headers = case.headers["reporter"]
+    created = client.post(
+        INCIDENTS,
+        json={
+            "category_id": "lost_found",
+            "title": "Lost student card",
+            "description": "I left my student card in a classroom after the lecture.",
+            "location_status": original_status,
+            "location_id": original_location,
+        },
+        headers={**reporter_headers, "Idempotency-Key": str(uuid4())},
+    )
+    assert created.status_code == 201, created.text
+    incident_id = created.json()["id"]
+    bad = correct(client, reporter_headers, incident_id, 1, location_id="MISSING")
+    assert bad.status_code == 422, bad.text
+    corrected = correct(client, reporter_headers, incident_id, 1, location_id="A2")
+    assert corrected.status_code == 200, corrected.text
+    for details in (
+        corrected.json(),
+        client.get(f"{INCIDENTS}/{incident_id}", headers=reporter_headers).json(),
+    ):
+        assert details["version"] == 2
+        assert details["location_id"] == "A2"
+        assert details["location_status"] == "known"
+        assert details["building"] == "Tòa nhà A2"
+    audit = case.db.scalar(
+        select(AuditLog).where(
+            AuditLog.incident_id == UUID(incident_id), AuditLog.action == "location_corrected"
+        )
+    )
+    assert audit.before["location_id"] == original_location
+    assert audit.before["location_status"] == original_status
+    assert audit.after["location_id"] == "A2"
 
 
 def test_location_correction_negative_cases(client, case):

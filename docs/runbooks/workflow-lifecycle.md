@@ -218,7 +218,7 @@ Invoke-RestMethod -Method Post -Uri "$base/incidents/<incident-id>/resolution-co
 
 ### Đính chính vị trí
 
-- Reporter chủ incident hoặc nhân viên có quyền xử lý đính chính `building` và `location_detail` kèm `reason` khi incident chưa `resolved`/`closed`. Vị trí gốc không bị mất: AuditLog giữ vị trí cũ trong `before`, vị trí mới và lý do trong `after`. Bên còn lại nhận thông báo inbox `location_corrected`; người thực hiện đính chính không nhận thông báo của chính mình.
+- Reporter chủ hồ sơ hoặc nhân viên có quyền xử lý có thể đính chính khi hồ sơ còn mở. Báo cáo chung dùng `location_id` của vị trí đang hoạt động, báo cáo cũ dùng `building`. Audit giữ cả vị trí gốc, vị trí đã sửa và lý do. Bên còn lại nhận thông báo inbox `location_corrected`.
 
 ```powershell
 Invoke-RestMethod -Method Post -Uri "$base/incidents/<incident-id>/location-correction" -Headers @{ Authorization = "Bearer $token" } -ContentType "application/json" -Body '{"building": "Tòa B", "location_detail": "Tầng 3, gần phòng 305", "reason": "Báo nhầm tòa nhà trong báo cáo gốc", "expected_version": 3}'
@@ -229,6 +229,8 @@ Invoke-RestMethod -Method Post -Uri "$base/incidents/<incident-id>/location-corr
 ---
 
 ## 14. Kiểm thử nghiệm thu mẫu
+
+Trên bản tích hợp, Chrome đã đi qua luồng gửi báo cáo mất thẻ, yêu cầu và trả lời bổ sung, đính chính vị trí, triage, phân công, tiếp nhận, xử lý và xác nhận kết quả. API ghi nhận đóng rồi mở lại. PostgreSQL kiểm thêm quyền chéo, version cũ, vị trí ngoài danh mục và trường hợp xác định vị trí cho báo cáo ban đầu chưa rõ. Khi gửi yêu cầu bổ sung, inbox và outbox dùng cùng event ID để worker gửi email mà không tạo lặp thông báo.
 
 Diễn tập sau chứng minh một người mới làm theo runbook được. Chuẩn bị một incident ở trạng thái `reported` (tạo theo hướng dẫn của N2), rồi đi hết luồng sau, kiểm tra version tăng 1 sau mỗi bước:
 
