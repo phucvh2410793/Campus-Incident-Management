@@ -39,6 +39,19 @@ if (-not $token) {
     throw "Service token is empty."
 }
 
+$ready = $false
+for ($attempt = 0; $attempt -lt 15; $attempt++) {
+    docker compose exec -T n8n node -e "fetch('http://127.0.0.1:5678/healthz/readiness').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+    if ($LASTEXITCODE -eq 0) {
+        $ready = $true
+        break
+    }
+    Start-Sleep -Seconds 2
+}
+if (-not $ready) {
+    throw "n8n is not ready. Check 'docker compose logs n8n' before importing."
+}
+
 Write-Host "[1/4] Importing n8n Header Auth credential outside Git (temporary file auto-deleted)..."
 $credPayload = @(
     @{
@@ -50,7 +63,8 @@ $credPayload = @(
             value = "Bearer $token"
         }
     }
-) | ConvertTo-Json -Depth 5 -Compress
+)
+$credPayload = ConvertTo-Json -InputObject $credPayload -Depth 5 -Compress
 
 $tempLocal = [System.IO.Path]::GetTempFileName()
 try {

@@ -5805,7 +5805,12 @@
               "reported",
               "assigned",
               "p1",
-              "public_state_updated"
+              "public_state_updated",
+              "public_comment_added",
+              "incident_supplemented",
+              "information_requested",
+              "information_replied",
+              "resolution_feedback"
             ],
             "title": "Scenario"
           },
@@ -5890,6 +5895,15 @@
               }
             ],
             "title": "Resolution Summary"
+          },
+          "recipient_portal": {
+            "type": "string",
+            "enum": [
+              "reporter",
+              "staff"
+            ],
+            "title": "Recipient Portal",
+            "default": "reporter"
           },
           "frontend_base_url": {
             "type": "string",

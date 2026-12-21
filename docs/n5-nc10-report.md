@@ -32,6 +32,10 @@
 
 ## 2. Bằng chứng truy vết đầu-cuối (Event + Execution + Notification + Mailbox)
 
+Lần nghiệm thu bản tích hợp chạy trên n8n 2.42.4, PostgreSQL và SMTP capture cục bộ. Script cài đặt import một credential thử nghiệm, import bốn workflow, publish ba workflow và khởi động lại n8n thành công. Tạo yêu cầu bổ sung qua API phát sinh một outbox event. Execution `2` trên n8n xử lý event, gửi một email có `Message-ID` khớp bản ghi `sent` và giữ một mục inbox. Phát lại cùng event không tạo email hoặc mục inbox thứ hai.
+
+Các dòng bên dưới là kết quả của bộ kiểm chứng SMTP với webhook mô phỏng. `n8n-exec-*` là mã do bộ kiểm chứng tạo để kiểm tra luồng lỗi và retry.
+
 Kết quả ghi nhận trực tiếp từ lần chạy `backend/.venv/Scripts/python.exe scripts/verify-n5-nc10-e2e.py` lúc `2026-12-16T12:38:53Z` với SMTP test mailbox thật tại `127.0.0.1:17691` (Incident ID: `e0133072-3c96-4104-93ee-af07f2991645`):
 
 | Event Type | Event ID (Outbox = `done`) | Execution (`run_id`) | Notification ID (`status`) | Mailbox Captured (`To` / `Message-ID`) | Inbox Deep Link |
