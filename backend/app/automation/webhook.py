@@ -20,8 +20,8 @@ from app.automation.models import OutboxEvent
 from app.automation.security import build_webhook_headers, get_configured_webhook_secrets
 from app.automation.service_auth import DEFAULT_DEMO_SERVICE_TOKEN
 
-# Status codes worth retrying. Everything else in 4xx is a permanent rejection.
-RETRYABLE_STATUS_CODES = frozenset({408, 425, 429})
+# n8n can return 404 during startup before registering its published webhooks.
+RETRYABLE_STATUS_CODES = frozenset({404, 408, 425, 429})
 MAX_PAYLOAD_CHARS = 16_384
 
 
@@ -153,7 +153,7 @@ class WebhookDispatcher:
 
         - 2xx: n8n accepted the event (business completion still happens through
           ``/internal/events/{id}/complete``).
-        - 408/425/429/5xx/network/timeout: retryable failure.
+        - 404/408/425/429/5xx/network/timeout: retryable until the attempt limit.
         - other 4xx: permanent failure, the event goes straight to dead-letter.
         """
         try:

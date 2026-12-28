@@ -147,15 +147,18 @@ def test_dispatcher_signs_body_and_headers(webhook_server, session_factory, seed
     }
 
 
-def test_dispatcher_marks_5xx_retryable(webhook_server, session_factory, seeded_event):
+@pytest.mark.parametrize("status", [404, 503])
+def test_dispatcher_marks_temporary_statuses_retryable(
+    webhook_server, session_factory, seeded_event, status
+):
     server, handler = webhook_server
-    handler.response_status = 503
+    handler.response_status = status
     dispatcher = WebhookDispatcher(url=f"http://127.0.0.1:{server.server_address[1]}/hook")
 
     result = dispatcher.dispatch(_dispatch(session_factory, seeded_event.event_id))
 
     assert result.success is False
-    assert result.status_code == 503
+    assert result.status_code == status
     assert result.retryable is True
 
 

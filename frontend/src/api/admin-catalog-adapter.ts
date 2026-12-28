@@ -251,6 +251,7 @@ class AdminCatalogAdapter {
   private users: UserSummary[] = makeInitialUsers()
 
   constructor() {
+    if (import.meta.env?.PROD) return
     if (typeof window !== 'undefined') {
       const savedMode = window.localStorage?.getItem('cim_adapter_mode') as CatalogAdapterMode | null
       if (savedMode === 'real' || savedMode === 'mock') {
@@ -264,6 +265,7 @@ class AdminCatalogAdapter {
   }
 
   setMode(mode: CatalogAdapterMode): void {
+    if (import.meta.env?.PROD) return
     this.mode = mode
   }
 

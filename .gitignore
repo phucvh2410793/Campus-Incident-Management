@@ -26,5 +26,6 @@ Thumbs.db
 .idea/
 .vscode/
 outputs/
+backups/
 .tmp_plan/
 frontend/src/assets/hero.png

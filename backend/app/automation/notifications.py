@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import smtplib
+import ssl
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -822,7 +823,7 @@ demo_email_sender = DemoEmailSender()
 
 
 class SmtpTestEmailSender:
-    """Send to a configured SMTP capture server for demo verification."""
+    """SMTP delivery with optional TLS and relay authentication."""
 
     def send(self, email: NotificationEmail) -> EmailDispatchResult:
         validate_notification_safety(email)
@@ -830,28 +831,47 @@ class SmtpTestEmailSender:
         message["From"] = os.getenv("CIM_SMTP_FROM", "notifications@demo.invalid")
         message["To"] = email.recipient_email
         message["Subject"] = email.subject
-        message["Message-ID"] = make_msgid(domain="demo.invalid")
+        message["Message-ID"] = make_msgid(domain=str(message["From"].addresses[0].domain))
         message.set_content(email.body_text)
         timeout_seconds = float(os.getenv("CIM_SMTP_TIMEOUT_SECONDS", "10"))
+        tls_mode = os.getenv("CIM_SMTP_TLS", "none")
+        user = os.getenv("CIM_SMTP_USER")
+        password = os.getenv("CIM_SMTP_PASSWORD")
+        if tls_mode not in {"none", "starttls", "implicit"} or (
+            user and (not password or tls_mode == "none")
+        ):
+            return EmailDispatchResult(status="failed", error_message="Invalid SMTP configuration")
+        host = os.environ["CIM_SMTP_HOST"]
+        port = int(os.getenv("CIM_SMTP_PORT", "1025"))
+        context = ssl.create_default_context() if tls_mode != "none" else None
         try:
-            smtp = smtplib.SMTP(
-                os.environ["CIM_SMTP_HOST"],
-                int(os.getenv("CIM_SMTP_PORT", "1025")),
-                timeout=timeout_seconds,
+            smtp = (
+                smtplib.SMTP_SSL(host, port, timeout=timeout_seconds, context=context)
+                if tls_mode == "implicit"
+                else smtplib.SMTP(host, port, timeout=timeout_seconds)
             )
-        except (OSError, smtplib.SMTPException):
+        except OSError, smtplib.SMTPException:
             return EmailDispatchResult(
-                status="failed", error_message="Test SMTP unavailable before sending"
+                status="failed", error_message="SMTP relay unavailable before sending"
             )
         try:
             with smtp:
+                try:
+                    if tls_mode == "starttls":
+                        smtp.starttls(context=context)
+                    if user and password:
+                        smtp.login(user, password)
+                except OSError, smtplib.SMTPException:
+                    return EmailDispatchResult(
+                        status="failed", error_message="SMTP setup failed before sending"
+                    )
                 smtp.send_message(message)
             return EmailDispatchResult(
                 status="sent", provider_message_id=str(message["Message-ID"])
             )
-        except (OSError, smtplib.SMTPException):
+        except OSError, smtplib.SMTPException:
             return EmailDispatchResult(
-                status="uncertain", error_message="Test SMTP delivery outcome unknown"
+                status="uncertain", error_message="SMTP delivery outcome unknown"
             )
 
 
@@ -888,6 +908,9 @@ def dispatch_notification_task(
         )
         return notification, existing_result, False
 
+    # Persist the unique claim before the network send. A crash leaves a pending
+    # claim for operator review, and replay cannot resend it.
+    db.commit()
     active_sender = sender or (
         SmtpTestEmailSender() if os.getenv("CIM_SMTP_HOST") else demo_email_sender
     )

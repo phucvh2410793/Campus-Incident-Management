@@ -252,7 +252,7 @@ export function StaffWorkspace({
           </p>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          <button
+          {import.meta.env.DEV && <button
             type="button"
             className={`m-adapter-toggle ${adapterMode === 'real' ? 'real' : 'mock'}`}
             onClick={toggleAdapterMode}
@@ -261,8 +261,8 @@ export function StaffWorkspace({
           >
             <Database size={15} />
             <span>Nguồn: {adapterMode === 'real' ? 'API Thật (DB)' : 'Mock Adapter'}</span>
-          </button>
-          {adapterMode === 'mock' && (
+          </button>}
+          {import.meta.env.DEV && adapterMode === 'mock' && (
             <button
               type="button"
               className="m-button secondary"
