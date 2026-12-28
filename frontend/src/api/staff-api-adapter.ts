@@ -112,6 +112,7 @@ class StaffApiAdapter {
   private baseUrl = '/api/v1'
 
   constructor() {
+    if (import.meta.env?.PROD) return
     // Tự động kiểm tra nếu có cấu hình môi trường hoặc cờ lưu tạm
     if (typeof window !== 'undefined') {
       const savedMode = window.localStorage?.getItem('cim_adapter_mode') as AdapterMode | null
@@ -126,6 +127,7 @@ class StaffApiAdapter {
   }
 
   setMode(mode: AdapterMode): void {
+    if (import.meta.env?.PROD) return
     this.mode = mode
     if (typeof window !== 'undefined') {
       window.localStorage?.setItem('cim_adapter_mode', mode)

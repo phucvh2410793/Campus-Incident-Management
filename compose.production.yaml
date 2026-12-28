@@ -1,0 +1,92 @@
+name: campus-incident-production
+
+services:
+  postgres:
+    ports: !reset []
+    restart: unless-stopped
+    networks: [private]
+
+  migrate:
+    networks: [private]
+
+  seed-demo:
+    profiles: !override ["disabled-demo"]
+    command: ["sh", "-c", "echo 'Demo seeding is disabled in production' >&2; exit 1"]
+
+  backend:
+    ports: !reset []
+    restart: unless-stopped
+    networks: [edge, private]
+    environment:
+      CIM_PRODUCTION: "true"
+      CIM_PUBLIC_ORIGIN: https://${CIM_PUBLIC_HOST:?Set CIM_PUBLIC_HOST}
+      SESSION_COOKIE_SECURE: "true"
+      CORS_ORIGINS: '[]'
+      FORWARDED_ALLOW_IPS: ${CIM_PROXY_IP:-172.30.95.10}
+      CIM_INTERNAL_SERVICE_BEARER_TOKENS: ${CIM_INTERNAL_SERVICE_BEARER_TOKENS:?Set a unique service token}
+      CIM_WEBHOOK_HMAC_SECRET: ${CIM_WEBHOOK_HMAC_SECRET:?Set a unique webhook secret}
+      CIM_SMTP_HOST: ${CIM_SMTP_HOST:?Set the SMTP server}
+      CIM_SMTP_PORT: ${CIM_SMTP_PORT:-587}
+      CIM_SMTP_FROM: ${CIM_SMTP_FROM:?Set the approved sender address}
+      CIM_SMTP_TLS: ${CIM_SMTP_TLS:-starttls}
+      CIM_SMTP_USER: ${CIM_SMTP_USER:-}
+      CIM_SMTP_PASSWORD: ${CIM_SMTP_PASSWORD:-}
+
+  worker:
+    restart: unless-stopped
+    networks: [private]
+
+  frontend:
+    build: !override
+      context: ./frontend
+      dockerfile: Dockerfile.production
+    command: !reset null
+    environment: !override
+      CIM_PUBLIC_HOST: ${CIM_PUBLIC_HOST:?Set CIM_PUBLIC_HOST}
+    networks:
+      edge:
+        ipv4_address: ${CIM_PROXY_IP:-172.30.95.10}
+    ports: !override
+      - "80:80"
+      - "443:443"
+    volumes:
+      - gateway_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+
+  n8n:
+    restart: unless-stopped
+    networks: [private]
+    environment:
+      N8N_SECURE_COOKIE: "true"
+      N8N_WEBHOOK_URL: http://n8n:5678/
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"
+
+  maintenance:
+    profiles: ["maintenance"]
+    image: postgres:17.9-alpine
+    networks: [private]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-campus}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set the database password}
+      PGDATABASE: ${POSTGRES_DB:-campus_incident_management}
+    volumes:
+      - evidence_data:/snapshot/evidence
+      - n8n_data:/snapshot/n8n
+      - gateway_data:/snapshot/gateway
+      - ./deploy/snapshot.sh:/snapshot.sh:ro
+      - ${CIM_BACKUP_DIR:-./backups}:/backups
+    entrypoint: ["sh", "/snapshot.sh"]
+
+networks:
+  private: {}
+  edge:
+    ipam:
+      config:
+        - subnet: ${CIM_EDGE_SUBNET:-172.30.95.0/24}
+
+volumes:
+  gateway_data:

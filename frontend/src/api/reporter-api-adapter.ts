@@ -43,6 +43,7 @@ export class ReporterApiAdapter {
   private baseUrl = '/api/v1'
 
   constructor() {
+    if (import.meta.env?.PROD) return
     if (typeof window !== 'undefined') {
       const savedMode = window.localStorage?.getItem('cim_reporter_adapter_mode') as ReporterAdapterMode | null
       if (savedMode === 'real' || savedMode === 'mock') {
@@ -56,6 +57,7 @@ export class ReporterApiAdapter {
   }
 
   setMode(mode: ReporterAdapterMode): void {
+    if (import.meta.env?.PROD) return
     this.mode = mode
     if (typeof window !== 'undefined') {
       window.localStorage?.setItem('cim_reporter_adapter_mode', mode)

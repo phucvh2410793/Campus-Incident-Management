@@ -403,7 +403,7 @@ function ReporterHome({
           <p>Mọi báo cáo, tiến độ xử lý và cập nhật được tập trung tại đây.</p>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <button
+          {import.meta.env.DEV && <button
             type="button"
             className={`m-adapter-toggle ${adapterMode === 'real' ? 'real' : 'mock'}`}
             onClick={toggleAdapterMode}
@@ -412,8 +412,8 @@ function ReporterHome({
           >
             <Database size={15} />
             <span>Nguồn: {adapterMode === 'real' ? 'API Thật (DB)' : 'Mock Adapter'}</span>
-          </button>
-          {adapterMode === 'mock' && (
+          </button>}
+          {import.meta.env.DEV && adapterMode === 'mock' && (
             <button
               type="button"
               className="m-button secondary"

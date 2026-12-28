@@ -204,6 +204,8 @@ PostgreSQL được truy cập trên máy qua `localhost:15432`; cổng trong m�
 
 Để xử lý email và các sự kiện outbox, publish workflow n8n trước rồi chạy worker bằng `docker compose --profile automation up -d worker`. Các bước cấu hình và kiểm tra heartbeat nằm trong [runbook automation](docs/n5-runbook.md#10-bàn-giao-vận-hành-đầu-cuối-n5-nc10).
 
+Để đưa lên máy chủ chính thức, dùng cấu hình Compose riêng và làm theo [runbook triển khai, giám sát và khôi phục](docs/runbooks/production.md).
+
 Migration N2-W2 chạy sau identity/session. Có thể seed 30 incident giả để thử phân trang sau khi đã tạo reporter demo; xem [mô hình dữ liệu và cách seed](docs/incident-data-model.md#migration-và-seed-w2).
 
 Xem [hướng dẫn phát triển](docs/development.md) để chạy frontend/backend trực tiếp bằng Node.js 24/Python 3.14, kiểm thử, cấu hình proxy và xử lý lỗi. Compose hiện dùng dev server, chỉ dành cho localhost.

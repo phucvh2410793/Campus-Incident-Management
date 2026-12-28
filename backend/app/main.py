@@ -1,4 +1,6 @@
+import os
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,6 +14,8 @@ from app.auth.errors import UnauthenticatedError, unauthenticated_response
 from app.auth.router import router as auth_router
 from app.automation.operator_router import router as automation_operator_router
 from app.automation.router import router as internal_router
+from app.automation.security import DEFAULT_WEBHOOK_SECRET
+from app.automation.service_auth import DEFAULT_DEMO_SERVICE_TOKEN
 from app.comments.router import router as comments_router
 from app.core.config import get_settings
 from app.db import engine
@@ -36,10 +40,53 @@ async def lifespan(app: FastAPI):
 
 settings = get_settings()
 
+
+def validate_production_configuration() -> None:
+    origin = urlsplit(os.environ.get("CIM_PUBLIC_ORIGIN", ""))
+    tokens = os.environ.get("CIM_INTERNAL_SERVICE_BEARER_TOKENS", "").split(",")
+    secret = os.environ.get("CIM_WEBHOOK_HMAC_SECRET", "")
+    invalid_secrets = {
+        DEFAULT_DEMO_SERVICE_TOKEN,
+        DEFAULT_WEBHOOK_SECRET,
+        "replace-with-random-hex",
+    }
+    for value in [secret, *tokens]:
+        if len(value.strip()) < 32 or value.strip() in invalid_secrets:
+            raise RuntimeError("Production requires separately generated automation secrets")
+    if secret.strip() in {token.strip() for token in tokens}:
+        raise RuntimeError("The webhook secret must differ from the service token")
+    if (
+        origin.scheme != "https"
+        or not origin.hostname
+        or origin.username is not None
+        or origin.path
+        or origin.query
+        or origin.fragment
+        or not settings.session_cookie_secure
+    ):
+        raise RuntimeError("Production requires an HTTPS public origin and Secure session cookies")
+    if not os.getenv("CIM_SMTP_HOST") or not os.getenv("CIM_SMTP_FROM"):
+        raise RuntimeError("Production requires an SMTP relay and sender address")
+    tls = os.getenv("CIM_SMTP_TLS", "starttls")
+    user = os.getenv("CIM_SMTP_USER")
+    password = os.getenv("CIM_SMTP_PASSWORD")
+    if (
+        tls not in {"starttls", "implicit", "none"}
+        or bool(user) != bool(password)
+        or (user and tls == "none")
+    ):
+        raise RuntimeError("Invalid SMTP configuration; SMTP authentication requires TLS")
+
+
+production = os.getenv("CIM_PRODUCTION", "").lower() == "true"
+if production:
+    validate_production_configuration()
+
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
     lifespan=lifespan,
+    openapi_url=None if production else "/openapi.json",
 )
 
 app.add_exception_handler(UnauthenticatedError, unauthenticated_response)

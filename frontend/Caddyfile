@@ -1,0 +1,26 @@
+http://127.0.0.1:8080 {
+	respond /healthz 200
+}
+
+{$CIM_PUBLIC_HOST} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+	}
+	handle /api/v1/* {
+		header Cache-Control no-store
+		reverse_proxy backend:8000
+	}
+	@private path /internal /internal/* /docs /docs/* /redoc /openapi.json
+	handle @private {
+		respond 404
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

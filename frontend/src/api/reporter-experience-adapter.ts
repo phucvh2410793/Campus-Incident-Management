@@ -220,6 +220,7 @@ class ReporterExperienceAdapter {
   private inboxItems: InboxNotificationItem[] = makeInitialInbox()
 
   constructor() {
+    if (import.meta.env?.PROD) return
     if (typeof window !== 'undefined') {
       const saved = window.localStorage?.getItem('cim_reporter_adapter_mode') as ExperienceAdapterMode | null
       if (saved === 'real' || saved === 'mock') {
@@ -233,6 +234,7 @@ class ReporterExperienceAdapter {
   }
 
   setMode(mode: ExperienceAdapterMode): void {
+    if (import.meta.env?.PROD) return
     this.mode = mode
   }
 

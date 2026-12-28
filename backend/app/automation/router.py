@@ -1,4 +1,5 @@
 import base64
+import os
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
@@ -475,6 +476,7 @@ def evaluate_internal_event(
             reporter.email,
             public_state,
             updated_at=record.occurred_at,
+            frontend_base_url=os.getenv("CIM_PUBLIC_ORIGIN", "http://localhost:5173"),
         )
         dispatch_notification_task(db, event_id, email)
         InboxService(db).materialize_outbox_event(record)
@@ -510,6 +512,7 @@ def evaluate_internal_event(
             incident=incident,
             occurred_at=record.occurred_at,
             metadata=record.payload if isinstance(record.payload, dict) else None,
+            frontend_base_url=os.getenv("CIM_PUBLIC_ORIGIN", "http://localhost:5173"),
         )
         for email in activity_emails:
             dispatch_notification_task(db, event_id, email)
@@ -818,6 +821,10 @@ def dispatch_test_notification_endpoint(
     - Can simulate sent, failed, or uncertain delivery outcomes.
     - Uncertain or sent notifications are NEVER automatically resent.
     """
+    if payload.simulate_outcome is not None and os.getenv("CIM_PRODUCTION") == "true":
+        raise HTTPException(status_code=422, detail="Simulation is disabled in production")
+    frontend_origin = os.getenv("CIM_PUBLIC_ORIGIN") or payload.frontend_base_url
+
     # 1. Format safe notification based on scenario
     if payload.scenario == "reported":
         email_obj = build_reported_notification(
@@ -825,7 +832,7 @@ def dispatch_test_notification_endpoint(
             reporter_user_id=payload.recipient_user_id,
             reporter_email=payload.recipient_email,
             category=payload.category,
-            frontend_base_url=payload.frontend_base_url,
+            frontend_base_url=frontend_origin,
         )
     elif payload.scenario == "assigned":
         email_obj = build_assigned_notification(
@@ -834,7 +841,7 @@ def dispatch_test_notification_endpoint(
             handler_email=payload.recipient_email,
             department_name=payload.department_name,
             priority=payload.priority,
-            frontend_base_url=payload.frontend_base_url,
+            frontend_base_url=frontend_origin,
         )
     elif payload.scenario == "p1":
         email_obj = build_p1_alert_notification(
@@ -842,7 +849,7 @@ def dispatch_test_notification_endpoint(
             manager_user_id=payload.recipient_user_id,
             manager_email=payload.recipient_email,
             reason=payload.reason,
-            frontend_base_url=payload.frontend_base_url,
+            frontend_base_url=frontend_origin,
         )
     elif payload.scenario == "public_state_updated":
         if not payload.new_state:
@@ -857,7 +864,7 @@ def dispatch_test_notification_endpoint(
                 reporter_email=payload.recipient_email,
                 new_state=payload.new_state,
                 resolution_summary=payload.resolution_summary,
-                frontend_base_url=payload.frontend_base_url,
+                frontend_base_url=frontend_origin,
             )
         except ValueError as err:
             raise HTTPException(
@@ -891,35 +898,35 @@ def dispatch_test_notification_endpoint(
             recipient_user_id=payload.recipient_user_id,
             recipient_email=payload.recipient_email,
             recipient_portal=payload.recipient_portal,
-            frontend_base_url=payload.frontend_base_url,
+            frontend_base_url=frontend_origin,
         )
     elif payload.scenario == "incident_supplemented":
         email_obj = build_supplemented_notification(
             incident_id=payload.incident_id,
             staff_user_id=payload.recipient_user_id,
             staff_email=payload.recipient_email,
-            frontend_base_url=payload.frontend_base_url,
+            frontend_base_url=frontend_origin,
         )
     elif payload.scenario == "information_requested":
         email_obj = build_information_requested_notification(
             incident_id=payload.incident_id,
             reporter_user_id=payload.recipient_user_id,
             reporter_email=payload.recipient_email,
-            frontend_base_url=payload.frontend_base_url,
+            frontend_base_url=frontend_origin,
         )
     elif payload.scenario == "information_replied":
         email_obj = build_information_replied_notification(
             incident_id=payload.incident_id,
             staff_user_id=payload.recipient_user_id,
             staff_email=payload.recipient_email,
-            frontend_base_url=payload.frontend_base_url,
+            frontend_base_url=frontend_origin,
         )
     elif payload.scenario == "resolution_feedback":
         email_obj = build_resolution_feedback_notification(
             incident_id=payload.incident_id,
             staff_user_id=payload.recipient_user_id,
             staff_email=payload.recipient_email,
-            frontend_base_url=payload.frontend_base_url,
+            frontend_base_url=frontend_origin,
         )
     else:
         raise HTTPException(
