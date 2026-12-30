@@ -11,7 +11,6 @@ import {
   ChevronRight,
   Clock3,
   Database,
-  Droplets,
   FileText,
   Inbox,
   MapPin,
@@ -22,7 +21,6 @@ import {
   ShieldCheck,
   UploadCloud,
   X,
-  Zap,
 } from 'lucide-react'
 import { demoClient } from '../api/demo-client.ts'
 import { reporterApiAdapter, type ReporterAdapterMode } from '../api/reporter-api-adapter.ts'
@@ -49,39 +47,15 @@ import type {
   HistoryItem,
   AttachmentSummary,
 } from '../types/incident.ts'
-import { errorText } from '../App.tsx'
-
-export const categoryInfo: Record<string, { label: string; icon: typeof Droplets; description: string }> = {
-  water_leak: { label: 'Rò rỉ nước', icon: Droplets, description: 'Đường ống, ngập nước, khu vực trơn trượt' },
-  electrical_hazard: { label: 'Nguy hiểm điện', icon: Zap, description: 'Dây điện, ổ cắm, khói hoặc tia lửa' },
-  phishing: { label: 'Lừa đảo trực tuyến', icon: ShieldCheck, description: 'Email, tin nhắn hoặc đường dẫn giả mạo' },
-  other_unknown: { label: 'Vấn đề khác / Chưa rõ', icon: FileText, description: 'Phản ánh khác, góp ý hoặc sự cố chưa xác định rõ nhóm' },
-}
-
-export const statusInfo: Record<Status, string> = {
-  reported: 'Mới tiếp nhận',
-  assigned: 'Đã phân công',
-  in_progress: 'Đang xử lý',
-  resolved: 'Đã giải quyết',
-  closed: 'Đã đóng',
-}
-
-export const priorityLabels: Record<'p1' | 'p2' | 'p3', { text: string; sla: string }> = {
-  p1: { text: 'P1 - Khẩn cấp', sla: '15 phút' },
-  p2: { text: 'P2 - Cao', sla: '2 giờ' },
-  p3: { text: 'P3 - Tiêu chuẩn', sla: '8 giờ' },
-}
-
-export const formatDate = (value: string | null | undefined) =>
-  value
-    ? new Intl.DateTimeFormat('vi-VN', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }).format(new Date(value))
-    : '—'
+import {
+  categoryInfo,
+  errorText,
+  formatDate,
+  formatHistoryAction,
+  formatLocalDateTimeInput,
+  priorityLabels,
+  statusInfo,
+} from './ui-helpers.ts'
 
 export function CategoryIcon({ category }: { category: Category }) {
   const Icon = categoryInfo[category]?.icon || FileText
@@ -358,7 +332,6 @@ function ReporterHome({
 
   useEffect(() => {
     let active = true
-    setLoading(true)
     demoClient
       .getMyIncidents({
         limit: INCIDENT_PAGE_SIZE,
@@ -483,14 +456,14 @@ function ReporterHome({
             <input
               value={search}
               maxLength={160}
-              onChange={(event) => { resetPage(); setSearch(event.target.value) }}
+              onChange={(event) => { setLoading(true); resetPage(); setSearch(event.target.value) }}
               placeholder="Tìm theo tên hoặc mã báo cáo"
             />
           </label>
           <select
             aria-label="Lọc trạng thái"
             value={status}
-            onChange={(event) => { resetPage(); setStatus(event.target.value as Status | 'all') }}
+            onChange={(event) => { setLoading(true); resetPage(); setStatus(event.target.value as Status | 'all') }}
           >
             <option value="all">Tất cả trạng thái</option>
             {Object.entries(statusInfo).map(([key, label]) => (
@@ -529,8 +502,8 @@ function ReporterHome({
         )}
         {!loading && !error && (
           <CursorPager page={cursors.length} hasNext={Boolean(nextCursor)}
-            onPrevious={() => setCursors(cursors.slice(0, -1))}
-            onNext={() => { if (nextCursor) setCursors([...cursors, nextCursor]) }} />
+            onPrevious={() => { setLoading(true); setCursors(cursors.slice(0, -1)) }}
+            onNext={() => { if (nextCursor) { setLoading(true); setCursors([...cursors, nextCursor]) } }} />
         )}
       </section>
     </>
@@ -751,7 +724,10 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
       ? catalogCategories.map((c) => ({
           code: c.code,
           label: c.name,
-          description: c.description || categoryInfo[c.code]?.description || 'Báo cáo sự cố theo nhóm danh mục.',
+          description:
+            c.description ||
+            categoryInfo[c.code]?.description ||
+            categoryInfo.other_unknown.description,
         }))
       : Object.entries(categoryInfo).map(([code, info]) => ({
           code,
@@ -776,7 +752,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
       ? { additional_note: extraNote.trim() }
       : {}, [category, leakAmount, nearElectricity, slipRisk, wire, smoke, equipment, interaction, channel, sender, extraNote])
 
-  const draftPayload: DraftPayload = useMemo(() => ({
+  const draftPayload: DraftPayload = {
     category,
     title,
     building,
@@ -785,18 +761,29 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     description,
     observed_at: observed,
     answers: answers as unknown as Record<string, unknown>,
-  }), [category, title, building, locationStatus, location, description, observed, answers])
+  }
 
   useEffect(() => {
     if (!draftReady || !currentUserId || created || saving) return
-    const fingerprint = draftFingerprint(draftPayload)
+    const payload: DraftPayload = {
+      category,
+      title,
+      building,
+      location_status: locationStatus,
+      location_detail: location,
+      description,
+      observed_at: observed,
+      answers: answers as unknown as Record<string, unknown>,
+    }
+    const fingerprint = draftFingerprint(payload)
     if (lastDraftFingerprint.current === fingerprint) return
     if (!category && !title.trim() && !description.trim() && !building.trim() && !draftId) return
     lastDraftFingerprint.current = fingerprint
     const base = draftId && draftVersion !== null ? { id: draftId, version: draftVersion } : null
-    const saved = saveLocalDraft(currentUserId, draftPayload, { base })
-    setLocalDraftSavedAt(saved.saved_at)
-  }, [draftReady, draftPayload, currentUserId, created, saving, category, title, description, building, draftId, draftVersion])
+    const saved = saveLocalDraft(currentUserId, payload, { base })
+    const timer = window.setTimeout(() => setLocalDraftSavedAt(saved.saved_at), 0)
+    return () => window.clearTimeout(timer)
+  }, [draftReady, currentUserId, created, saving, category, title, building, locationStatus, location, description, observed, answers, draftId, draftVersion])
 
   const submit = async () => {
     if (!valid || saving || created || draftBusy || draftConflict) return
@@ -1053,7 +1040,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                   <input
                     type="datetime-local"
                     value={observed}
-                    max={new Date().toISOString().slice(0, 16)}
+                    max={formatLocalDateTimeInput()}
                     onChange={(event) => setObserved(event.target.value)}
                   />
                 </label>
@@ -1238,16 +1225,26 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
               <label className="m-upload">
                 <UploadCloud size={26} />
                 <strong>Chọn ảnh hoặc tài liệu</strong>
-                <span>PNG, JPG, PDF · tối đa 10 MB mỗi tệp</span>
+                <span>PNG, JPG, WebP, PDF · tối đa 10 MB mỗi tệp (tối đa 5 tệp)</span>
                 <input
                   type="file"
-                  accept=".png,.jpg,.jpeg,.pdf"
+                  accept=".png,.jpg,.jpeg,.webp,.pdf"
                   multiple
                   onChange={(event) => {
-                    const incoming = Array.from(event.target.files || []).filter(
-                      (file) => file.size <= 10 * 1024 * 1024
-                    )
-                    setFiles((previous) => [...previous, ...incoming].slice(0, 5))
+                    const selected = Array.from(event.target.files || [])
+                    const oversized = selected.filter((file) => file.size > 10 * 1024 * 1024)
+                    const validIncoming = selected.filter((file) => file.size <= 10 * 1024 * 1024)
+                    const errors: string[] = []
+                    if (oversized.length > 0) {
+                      errors.push(
+                        `Tệp vượt quá 10 MB nên không được chọn: ${oversized.map((f) => f.name).join(', ')}.`
+                      )
+                    }
+                    if (files.length + validIncoming.length > 5) {
+                      errors.push('Chỉ được đính kèm tối đa 5 tệp cho mỗi báo cáo.')
+                    }
+                    setError(errors.join(' '))
+                    setFiles((previous) => [...previous, ...validIncoming].slice(0, 5))
                     event.target.value = ''
                   }}
                 />
@@ -1329,6 +1326,12 @@ function ReporterDetail({
   const [feedbackNotice, setFeedbackNotice] = useState('')
   const [newFile, setNewFile] = useState<File | null>(null)
   const [text, setText] = useState('')
+  const [locEditOpen, setLocEditOpen] = useState(false)
+  const [locBuilding, setLocBuilding] = useState('')
+  const [locCode, setLocCode] = useState('')
+  const [locDetail, setLocDetail] = useState('')
+  const [locReason, setLocReason] = useState('')
+  const [locCatalog, setLocCatalog] = useState<CatalogLocation[]>([])
   const [error, setError] = useState('')
   const [conflictNotice, setConflictNotice] = useState('')
   const [forbiddenNotice, setForbiddenNotice] = useState('')
@@ -1399,6 +1402,54 @@ function ReporterDetail({
 
   const reloadLatest = () => {
     setRevision((v) => v + 1)
+  }
+
+  const openLocationEdit = () => {
+    if (!detail) return
+    setLocBuilding(detail.building || '')
+    setLocCode(detail.location_id || '')
+    setLocDetail(detail.location_detail || '')
+    setLocReason('')
+    setLocEditOpen(true)
+    if (detail.location_status != null && locCatalog.length === 0) {
+      demoClient
+        .getActiveLocations()
+        .then((locs) => setLocCatalog(locs))
+        .catch(() => {})
+    }
+  }
+
+  const submitLocationCorrection = async () => {
+    if (!detail || busy) return
+    setBusy(true)
+    setError('')
+    setConflictNotice('')
+    setFeedbackNotice('')
+    try {
+      const usesCatalog = detail.location_status != null
+      await demoClient.correctIncidentLocation(detail.id, {
+        expected_version: detail.version,
+        ...(usesCatalog ? { location_id: locCode } : { building: locBuilding.trim() }),
+        location_detail: locDetail.trim() || null,
+        reason: locReason.trim(),
+      })
+      setLocEditOpen(false)
+      setLocReason('')
+      setFeedbackNotice('Đã đính chính vị trí sự cố.')
+      setRevision((v) => v + 1)
+      onUpdated()
+    } catch (err: unknown) {
+      const errObj = err as { error?: { code?: string; status?: number } }
+      if (errObj.error?.code === 'version_conflict' || errObj.error?.status === 409) {
+        setConflictNotice(
+          'Xung đột phiên bản: Báo cáo đã được cập nhật bởi người khác. Vui lòng bấm Tải lại rồi thử lại.'
+        )
+      } else {
+        setError(errorText(err))
+      }
+    } finally {
+      setBusy(false)
+    }
   }
 
   const sendInfoReply = async (requestId: string) => {
@@ -1622,7 +1673,16 @@ function ReporterDetail({
                 </div>
                 <div>
                   <span>Người đang xử lý</span>
-                  <strong>{detail.assigned_handler_name || 'Đang phân công nhân viên'}</strong>
+                  <strong>
+                    {detail.assigned_handler_name ||
+                      (detail.status === 'reported'
+                        ? 'Đang chờ phân công'
+                        : detail.status === 'assigned'
+                          ? 'Đã chuyển bộ phận phụ trách'
+                          : detail.status === 'in_progress'
+                            ? 'Đang có nhân viên xử lý'
+                            : 'Đã hoàn tất xử lý')}
+                  </strong>
                 </div>
                 <div>
                   <span>Vị trí sự cố</span>
@@ -1656,6 +1716,69 @@ function ReporterDetail({
               <h3>Mô tả chi tiết</h3>
               <p className="m-detail-text">{detail.description}</p>
 
+              {!['resolved', 'closed'].includes(detail.status) && (
+                <div style={{ marginBottom: '16px' }}>
+                  {!locEditOpen ? (
+                    <button type="button" className="m-button secondary" onClick={openLocationEdit}>
+                      <MapPin size={16} /> Đính chính vị trí sự cố
+                    </button>
+                  ) : (
+                    <div className="m-action-form">
+                      <div className="m-action-title">
+                        <strong>Đính chính vị trí sự cố</strong>
+                        <button type="button" onClick={() => setLocEditOpen(false)} aria-label="Đóng đính chính vị trí">
+                          <X size={17} />
+                        </button>
+                      </div>
+                      <label className="m-field">
+                        Tòa nhà / khu vực mới <b>*</b>
+                        {detail.location_status != null ? (
+                          <select value={locCode} onChange={(e) => setLocCode(e.target.value)}>
+                            <option value="">Chọn địa điểm</option>
+                            {locCatalog.map((loc) => (
+                              <option key={loc.code} value={loc.code}>
+                                {loc.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input value={locBuilding} onChange={(e) => setLocBuilding(e.target.value)} />
+                        )}
+                      </label>
+                      <label className="m-field">
+                        Vị trí chi tiết mới
+                        <input
+                          value={locDetail}
+                          onChange={(e) => setLocDetail(e.target.value)}
+                          placeholder="Ví dụ: Phòng A2-205"
+                        />
+                      </label>
+                      <label className="m-field">
+                        Lý do đính chính (tối thiểu 5 ký tự) <b>*</b>
+                        <textarea
+                          rows={2}
+                          value={locReason}
+                          onChange={(e) => setLocReason(e.target.value)}
+                          placeholder="Mô tả lý do cập nhật vị trí…"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="m-button primary wide"
+                        disabled={
+                          busy ||
+                          locReason.trim().length < 5 ||
+                          (detail.location_status != null ? !locCode : !locBuilding.trim())
+                        }
+                        onClick={submitLocationCorrection}
+                      >
+                        {busy ? 'Đang lưu…' : 'Lưu đính chính vị trí'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <h3>Tệp đính kèm ({files.length})</h3>
               {files.length ? (
                 <AttachmentList incidentId={detail.id} files={files} />
@@ -1669,8 +1792,17 @@ function ReporterDetail({
                     <UploadCloud size={16} /> {newFile ? newFile.name : 'Chọn tệp bổ sung'}
                     <input
                       type="file"
-                      accept=".png,.jpg,.jpeg,.pdf"
-                      onChange={(event) => setNewFile(event.target.files?.[0] || null)}
+                      accept=".png,.jpg,.jpeg,.webp,.pdf"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0] || null
+                        if (file && file.size > 10 * 1024 * 1024) {
+                          setError(`Tệp "${file.name}" vượt quá giới hạn 10 MB.`)
+                          setNewFile(null)
+                          return
+                        }
+                        setError('')
+                        setNewFile(file)
+                      }}
                     />
                   </label>
                   {newFile && (
@@ -1781,7 +1913,7 @@ function ReporterDetail({
                   {history.map((entry) => (
                     <div key={entry.id}>
                       <i />
-                      <strong>{entry.action.replace(/_/g, ' ')}</strong><HistoryDetails entry={entry} />
+                      <strong>{formatHistoryAction(entry.action)}</strong><HistoryDetails entry={entry} />
                       <small>
                         {entry.actor_display_name} · {formatDate(entry.created_at)}
                       </small>

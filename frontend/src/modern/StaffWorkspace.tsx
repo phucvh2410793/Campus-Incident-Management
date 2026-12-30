@@ -28,26 +28,37 @@ import type {
   Status,
 } from '../types/incident.ts'
 import { demoClient } from '../api/demo-client.ts'
-import { departmentName, handlerName, realDepartmentId, staffApiAdapter, type AdapterMode } from '../api/staff-api-adapter.ts'
+import {
+  departmentName,
+  handlerName,
+  realDepartmentId,
+  staffApiAdapter,
+  type AdapterMode,
+  type DashboardSummary,
+  type StaffQueueParams,
+} from '../api/staff-api-adapter.ts'
 import type { ReporterFeedbackState } from '../api/reporter-experience-adapter.ts'
-import type { StaffQueueParams } from '../api/staff-api-adapter.ts'
 import type { CatalogCategory, CatalogDepartment, CatalogLocation } from '../api/admin-catalog-adapter.ts'
 import { DEPARTMENTS } from '../mocks/mock-users.ts'
 import { mockN7StaffRoleApi } from '../mocks/n7-role-mock-api.ts'
-import { errorText } from '../App.tsx'
 import { AutomationPanel } from './AutomationPanel.tsx'
 import { ReporterInbox } from './ReporterInbox.tsx'
 import {
   CategoryIcon,
   ErrorState,
-  formatDate,
   IncidentRow,
   Loading,
   Metric,
   PriorityPill,
   StatusPill,
-  statusInfo,
 } from './ReporterWorkspace.tsx'
+import {
+  decodeHtmlEntities,
+  errorText,
+  formatDate,
+  formatHistoryAction,
+  statusInfo,
+} from './ui-helpers.ts'
 
 export function StaffWorkspace({
   page,
@@ -67,7 +78,7 @@ export function StaffWorkspace({
   onQueue: () => void
 }) {
   const [items, setItems] = useState<IncidentResponse[]>([])
-  const [awaitingInformation, setAwaitingInformation] = useState<IncidentResponse[]>([])
+  const [dashboard, setDashboard] = useState<DashboardSummary | null>(null)
   const [selected, setSelected] = useState<IncidentResponse | null>(null)
   const [revision, setRevision] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -156,7 +167,6 @@ export function StaffWorkspace({
   useEffect(() => {
     if (page === 'inbox') return
     let active = true
-    setLoading(true)
     const apiFilters: StaffQueueParams = {}
     if (page === 'queue') {
       if (search.trim()) apiFilters.search = search.trim()
@@ -179,19 +189,16 @@ export function StaffWorkspace({
     const load = async () => {
       if (page === 'queue') {
         const result = await demoClient.staffIncidentPage({ ...apiFilters, limit: INCIDENT_PAGE_SIZE, cursor })
-        return { items: result.items, waiting: [], next: result.next_cursor }
+        return { items: result.items, summary: null as DashboardSummary | null, next: result.next_cursor }
       }
-      const [records, waiting] = await Promise.all([
-        demoClient.staffIncidents(),
-        demoClient.staffIncidents({ queue: 'awaiting_information' }),
-      ])
-      return { items: records, waiting, next: null }
+      const summary = await demoClient.staffDashboardSummary()
+      return { items: summary.urgent_items, summary, next: null }
     }
     load()
       .then((data) => {
         if (active) {
           setItems(data.items)
-          setAwaitingInformation(data.waiting)
+          setDashboard(data.summary)
           setNextCursor(data.next)
           setError('')
         }
@@ -210,23 +217,31 @@ export function StaffWorkspace({
   useEffect(() => {
     let active = true
     const departmentIds = user.role === 'administrator'
-      ? catalogDepartments.map(item => item.id) : user.department_id ? [user.department_id] : []
-    Promise.all(departmentIds.map(id => staffApiAdapter.getAssignableHandlers(id)))
-      .then(results => { if (active) setQueueHandlers(results.flat()) })
-      .catch(() => { if (active) setQueueHandlers([]) })
-    return () => { active = false }
+      ? catalogDepartments.map((item) => item.id)
+      : user.department_id
+        ? [user.department_id]
+        : []
+    Promise.allSettled(departmentIds.map((id) => staffApiAdapter.getAssignableHandlers(id)))
+      .then((results) => {
+        if (!active) return
+        const collected = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+        setQueueHandlers(collected)
+      })
+      .catch(() => {
+        if (active) setQueueHandlers([])
+      })
+    return () => {
+      active = false
+    }
   }, [catalogDepartments, user.role, user.department_id, adapterMode])
 
-  const active = items.filter((item) => !['resolved', 'closed'].includes(item.status))
-  const unacknowledged = active.filter((item) => !item.acknowledged_at)
-  const overdueItems = active.filter((item) => mockN7StaffRoleApi.getSlaStatus(item).state === 'overdue')
-  const urgent = active.filter(
-    (item) =>
-      item.priority === 'p1' ||
-      item.triage_required ||
-      mockN7StaffRoleApi.getSlaStatus(item).state === 'overdue'
-  )
-  const working = items.filter((item) => item.status === 'in_progress')
+  const totalCount = dashboard?.total ?? 0
+  const unacknowledgedCount = dashboard?.unacknowledged ?? 0
+  const awaitingInfoCount = dashboard?.awaiting_information ?? 0
+  const overdueCount = dashboard?.overdue ?? 0
+  const workingCount = dashboard?.in_progress ?? 0
+  const doneCount = dashboard?.resolved_or_closed ?? 0
+  const urgent = dashboard?.urgent_items ?? []
 
   if (page === 'inbox') {
     return (
@@ -247,8 +262,8 @@ export function StaffWorkspace({
           <h1>{page === 'overview' ? 'Tổng quan vận hành' : 'Hàng đợi sự cố'}</h1>
           <p>
             {page === 'overview'
-              ? `Kỳ dữ liệu: Toàn bộ hồ sơ đang mở trong phạm vi quyền hạn · Nguồn: ${adapterMode === 'real' ? 'API Thật (DB)' : 'Mock Adapter'}.`
-              : 'Tìm, lọc theo danh mục/bộ phận/người xử lý/ngày và mở từng sự cố để xử lý.'}
+              ? 'Kỳ dữ liệu: Toàn bộ hồ sơ đang mở trong phạm vi quyền hạn.'
+              : 'Tìm, lọc theo danh mục, bộ phận, người xử lý, ngày và mở từng sự cố để xử lý.'}
           </p>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
@@ -289,26 +304,26 @@ export function StaffWorkspace({
           <section className="m-metrics four">
             <Metric
               label="Chưa tiếp nhận"
-              value={unacknowledged.length}
-              note={`Trong tổng ${items.length} hồ sơ thuộc phạm vi`}
+              value={unacknowledgedCount}
+              note={`Trong tổng ${totalCount} hồ sơ thuộc phạm vi`}
               icon={FileText}
             />
             <Metric
               label="Chờ bổ sung"
-              value={awaitingInformation.length}
+              value={awaitingInfoCount}
               note="Đang chờ người báo trả lời"
               icon={AlertCircle}
             />
             <Metric
               label="Quá hạn SLA"
-              value={overdueItems.length}
+              value={overdueCount}
               note="Vượt hạn tiếp nhận chưa acknowledge"
               icon={Clock3}
             />
             <Metric
               label="Đang xử lý / Hoàn tất"
-              value={working.length}
-              note={`${items.filter((item) => ['resolved', 'closed'].includes(item.status)).length} đã giải quyết hoặc đóng`}
+              value={workingCount}
+              note={`${doneCount} đã giải quyết hoặc đóng`}
               icon={CheckCircle2}
             />
           </section>
@@ -349,14 +364,14 @@ export function StaffWorkspace({
                 <div className="m-progress">
                   <span
                     style={{
-                      width: `${items.length ? (working.length / items.length) * 100 : 0}%`,
+                      width: `${totalCount ? (workingCount / totalCount) * 100 : 0}%`,
                     }}
                   />
                 </div>
                 <div className="m-progress-caption">
                   <span>Đang xử lý</span>
                   <strong>
-                    {working.length} / {items.length}
+                    {workingCount} / {totalCount}
                   </strong>
                 </div>
               </div>
@@ -388,7 +403,7 @@ export function StaffWorkspace({
               <input
                 value={search}
                 maxLength={160}
-                onChange={(event) => { resetPage(); setSearch(event.target.value) }}
+                onChange={(event) => { setLoading(true); resetPage(); setSearch(event.target.value) }}
                 placeholder="Tìm tiêu đề, vị trí hoặc mã sự cố"
               />
             </label>
@@ -461,12 +476,12 @@ export function StaffWorkspace({
                   </option>
                 ))}
             </select>
-            <select aria-label="Lọc theo người xử lý" value={handlerFilter} onChange={event => { resetPage(); setHandlerFilter(event.target.value) }}>
+            <select aria-label="Lọc theo người xử lý" value={handlerFilter} onChange={event => { setLoading(true); resetPage(); setHandlerFilter(event.target.value) }}>
               <option value="">Tất cả người xử lý</option>
               {queueHandlers.map(item => <option key={item.id} value={item.id}>{item.display_name}</option>)}
             </select>
-            <label>Từ ngày (UTC) <input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => { resetPage(); setDateFrom(event.target.value) }} /></label>
-            <label>Đến ngày (UTC) <input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { resetPage(); setDateTo(event.target.value) }} /></label>
+            <label>Từ ngày (UTC) <input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => { setLoading(true); resetPage(); setDateFrom(event.target.value) }} /></label>
+            <label>Đến ngày (UTC) <input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { setLoading(true); resetPage(); setDateTo(event.target.value) }} /></label>
           </div>
           {items.length ? (
             <div className="m-incident-list">
@@ -482,8 +497,8 @@ export function StaffWorkspace({
             </div>
           )}
           <CursorPager page={cursors.length} hasNext={Boolean(nextCursor)}
-            onPrevious={() => setCursors(cursors.slice(0, -1))}
-            onNext={() => { if (nextCursor) setCursors([...cursors, nextCursor]) }} />
+            onPrevious={() => { setLoading(true); setCursors(cursors.slice(0, -1)) }}
+            onNext={() => { if (nextCursor) { setLoading(true); setCursors([...cursors, nextCursor]) } }} />
         </section>
       )}
 
@@ -491,6 +506,8 @@ export function StaffWorkspace({
         <StaffDetail
           item={selected}
           user={user}
+          catalogDepartments={catalogDepartments}
+          knownHandlers={queueHandlers}
           onClose={() => {
             setSelected(null)
             onClearDeepLink?.()
@@ -529,11 +546,15 @@ function ActionChoice({ label, onClick }: { label: string; onClick: () => void }
 function StaffDetail({
   item,
   user,
+  catalogDepartments,
+  knownHandlers,
   onClose,
   onChanged,
 }: {
   item: IncidentResponse
   user: UserSummary
+  catalogDepartments: CatalogDepartment[]
+  knownHandlers: Array<{ id: string; display_name: string }>
   onClose: () => void
   onChanged: () => void
 }) {
@@ -551,15 +572,39 @@ function StaffDetail({
   const [busy, setBusy] = useState(false)
   const [action, setAction] = useState<Action | null>(null)
 
+  const assignableDepartments: Array<{ id: string; name: string }> =
+    catalogDepartments.length > 0
+      ? catalogDepartments
+          .filter(
+            (d) =>
+              d.is_active &&
+              d.id !== realDepartmentId('dept-triage') &&
+              d.name.toLowerCase() !== 'hàng đợi phân loại thủ công'
+          )
+          .map((d) => ({ id: d.id, name: d.name }))
+      : Object.values(DEPARTMENTS)
+          .filter((value) => value.id !== 'dept-triage')
+          .map((value) => ({
+            id: staffApiAdapter.getMode() === 'real' ? realDepartmentId(value.id) : value.id,
+            name: value.name,
+          }))
+
+  const defaultDeptId =
+    item.department_id &&
+    assignableDepartments.some((d) => d.id === item.department_id)
+      ? item.department_id
+      : assignableDepartments[0]?.id ||
+        (staffApiAdapter.getMode() === 'real' ? realDepartmentId('dept-csvc') : 'dept-csvc')
+
   // Form states - Bảo lưu 100% dữ liệu người dùng khi gặp lỗi 403 / 409
   const [reason, setReason] = useState('')
   const [resolution, setResolution] = useState('')
-  const [department, setDepartment] = useState(
-    item.department_id && item.department_id !== realDepartmentId('dept-triage')
-      ? item.department_id : staffApiAdapter.getMode() === 'real' ? realDepartmentId('dept-csvc') : 'dept-csvc'
-  )
+  const [department, setDepartment] = useState(defaultDeptId)
   const [handler, setHandler] = useState('')
   const [priority, setPriority] = useState<'p1' | 'p2' | 'p3'>(item.priority || 'p2')
+  const [severity, setSeverity] = useState<'low' | 'medium' | 'high' | 'critical'>(
+    item.severity || 'medium'
+  )
   const [disposition, setDisposition] = useState<'invalid' | 'duplicate'>('invalid')
   const [duplicateId, setDuplicateId] = useState('')
   const [correctBuilding, setCorrectBuilding] = useState(item.building || '')
@@ -693,6 +738,7 @@ function StaffDetail({
           expected_version: version,
           department_id: department,
           priority,
+          severity,
           reason: reason.trim(),
         })
       } else if (action === 'priority') {
@@ -854,13 +900,20 @@ function StaffDetail({
                   <strong>
                     {detail.department_name ||
                       (detail.department_id
-                        ? departmentName(detail.department_id)
+                        ? catalogDepartments.find((d) => d.id === detail.department_id)?.name ||
+                          departmentName(detail.department_id)
                         : 'Chưa phân công')}
                   </strong>
                 </div>
                 <div>
                   <span>Nhân viên xử lý</span>
-                  <strong>{detail.assigned_handler_name || handlerName(detail.assigned_handler_id)}</strong>
+                  <strong>
+                    {detail.assigned_handler_name ||
+                      (detail.assigned_handler_id
+                        ? knownHandlers.find((h) => h.id === detail.assigned_handler_id)
+                            ?.display_name || handlerName(detail.assigned_handler_id)
+                        : 'Chưa chỉ định')}
+                  </strong>
                 </div>
                 <div>
                   <span>Định mức SLA</span>
@@ -896,7 +949,12 @@ function StaffDetail({
                 </div>
                 <div>
                   <span>Lý do phân loại / Triage</span>
-                  <strong>{detail.rule_evaluation?.reason || (detail.triage_required ? 'Chờ đánh giá thủ công theo quy tắc N3' : 'Phân loại theo quy tắc hệ thống')}</strong>
+                  <strong>
+                    {detail.rule_evaluation?.reason ||
+                      (detail.triage_required
+                        ? 'Chờ đánh giá thủ công'
+                        : 'Phân loại theo quy tắc hệ thống')}
+                  </strong>
                 </div>
                 <div>
                   <span>Phiên bản dữ liệu</span>
@@ -946,7 +1004,7 @@ function StaffDetail({
                   {history.map((entry) => (
                     <div key={entry.id}>
                       <i />
-                      <strong>{entry.action.replace(/_/g, ' ')}</strong><HistoryDetails entry={entry} />
+                      <strong>{formatHistoryAction(entry.action)}</strong><HistoryDetails entry={entry} />
                       <small>
                         {entry.actor_display_name} · {formatDate(entry.created_at)}
                       </small>
@@ -968,7 +1026,7 @@ function StaffDetail({
                           {formatDate(entry.created_at)} ·{' '}
                           {entry.visibility === 'internal' ? 'Ghi chú nội bộ' : 'Công khai'}
                         </small>
-                        <p>{entry.body}</p>
+                        <p>{decodeHtmlEntities(entry.body)}</p>
                       </div>
                     ))}
                   </div>
@@ -1125,13 +1183,28 @@ function StaffDetail({
                           setHandler('')
                         }}
                       >
-                        {Object.values(DEPARTMENTS)
-                          .filter((value) => value.id !== 'dept-triage')
-                          .map((value) => (
-                            <option key={value.id} value={staffApiAdapter.getMode() === 'real' ? realDepartmentId(value.id) : value.id}>
-                              {value.name}
-                            </option>
-                          ))}
+                        {assignableDepartments.map((value) => (
+                          <option key={value.id} value={value.id}>
+                            {value.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {action === 'triage' && (
+                    <label className="m-field">
+                      Mức độ nghiêm trọng (Severity)
+                      <select
+                        value={severity}
+                        onChange={(event) =>
+                          setSeverity(event.target.value as typeof severity)
+                        }
+                      >
+                        <option value="critical">Nghiêm trọng khẩn cấp (Critical)</option>
+                        <option value="high">Cao (High)</option>
+                        <option value="medium">Trung bình (Medium)</option>
+                        <option value="low">Thấp (Low)</option>
                       </select>
                     </label>
                   )}

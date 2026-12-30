@@ -73,3 +73,15 @@ class LoginResponse(BaseModel):
         ..., description="Thời điểm token hết hạn tính theo UTC (8 giờ sau khi cấp)"
     )
     user: UserResponse = Field(..., description="Thông tin tóm tắt của người dùng đăng nhập")
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=12, max_length=128)
+
+
+class SessionSummary(BaseModel):
+    id: str
+    created_at: datetime
+    expires_at: datetime
+    is_current: bool

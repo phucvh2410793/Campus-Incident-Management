@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.admin.models import IncidentCategory, Location
 from app.auth.policy import IncidentPolicy, Principal
+from app.auth.seed_demo import DEMO_DEPARTMENTS
 from app.automation.publisher import OutboxEventPublisher
 from app.automation.schemas import EventType
 from app.incidents.experience_models import IncidentDraft, InformationRequest
@@ -23,7 +24,7 @@ from app.incidents.schemas import (
     ReportCreateRequest,
 )
 from app.models import Department
-from app.rules.engine import MANUAL_QUEUE, evaluate_incident, evaluate_rule_version
+from app.rules.engine import MANUAL_QUEUE, evaluate_rule_version
 from app.rules.models import RuleEvaluation, RuleVersion
 from app.sla.policy import calculate_deadline
 from app.workflow.contracts import WorkflowViolation
@@ -33,6 +34,23 @@ from app.workflow.repository import WorkflowRepository
 
 class IdempotencyKeyConflict(Exception):
     pass
+
+
+def _active_routing_department(db, name, rule_version=None, rule_id=None):
+    """Resolve a saved target by ID, with a legacy name fallback."""
+    if rule_version is not None and rule_id is not None:
+        for rule in rule_version.rules:
+            if rule["rule_id"] == rule_id and rule.get("department_id"):
+                department = db.get(Department, UUID(rule["department_id"]))
+                return department if department is not None and department.is_active else None
+    for department_id, legacy_name in DEMO_DEPARTMENTS:
+        if name == legacy_name:
+            department = db.get(Department, department_id)
+            if department is not None:
+                return department if department.is_active else None
+    return db.scalar(
+        select(Department).where(Department.name == name, Department.is_active.is_(True))
+    )
 
 
 def visible_incidents(principal: Principal):
@@ -244,28 +262,51 @@ def create_incident(
             building = payload.building
             answers = payload.answers.model_dump(mode="json")
 
-        result = evaluate_incident(category_id, answers)
-
-        # Find the stored rule version.
+        # Evaluate against the currently active RuleVersion rather than a hardcoded version.
         rule_version = db.scalar(
-            select(RuleVersion).where(
-                RuleVersion.version == result.rule_version,
-                RuleVersion.is_active.is_(True),
-            )
+            select(RuleVersion)
+            .where(RuleVersion.is_active.is_(True))
+            .order_by(RuleVersion.created_at.desc(), RuleVersion.id.desc())
+            .limit(1)
         )
-
         if rule_version is None:
-            raise RuntimeError(f"Active rule version not found: {result.rule_version}")
+            raise WorkflowViolation("rule_version_not_found", 409)
 
-        # Find the department selected by the rule engine.
-        department = db.scalar(select(Department).where(Department.name == result.department))
+        result = evaluate_rule_version(category_id, answers, rule_version)
+
+        # Resolve target department safely:
+        # 1. If a rule matched, look up its active department.
+        # 2. If no rule matched (triage_required) and the category has an active
+        #    explicit default_department_id, route there while retaining triage_required=True.
+        # 3. Otherwise fall back to the active manual triage queue instead of crashing with 500.
+        department: Department | None = None
+        if not result.triage_required:
+            department = _active_routing_department(
+                db, result.department, rule_version, result.rule_id
+            )
+            if department is None:
+                result = result.model_copy(
+                    update={
+                        "department": MANUAL_QUEUE,
+                        "triage_required": True,
+                        "reason": (
+                            f"{result.reason} "
+                            "(Bộ phận mặc định chưa khả dụng; chuyển phân loại thủ công)"
+                        ),
+                    }
+                )
+        elif category.default_department_id is not None:
+            candidate_dept = db.get(Department, category.default_department_id)
+            if candidate_dept is not None and candidate_dept.is_active:
+                department = candidate_dept
+                result = result.model_copy(update={"department": candidate_dept.name})
 
         if department is None:
-            raise RuntimeError(
-                f"Department not found: {result.department}. "
-                "Run the demo seed before creating incidents."
-            )
+            department = _active_routing_department(db, MANUAL_QUEUE)
+        if department is None:
+            raise WorkflowViolation("department_not_found", 409)
 
+        result = result.model_copy(update={"department": department.name})
         evaluation_data = result.model_dump(mode="json")
         incident = Incident(
             reporter_id=reporter_id,
@@ -393,10 +434,15 @@ def manual_triage(
             .with_for_update(read=True)
         )
 
-        if department is None or department.name.casefold() in {
-            "triage_queue",
-            MANUAL_QUEUE.casefold(),
-        }:
+        if (
+            department is None
+            or not department.is_active
+            or department.name.casefold()
+            in {
+                "triage_queue",
+                MANUAL_QUEUE.casefold(),
+            }
+        ):
             raise WorkflowViolation("validation_error", 422)
 
         # Preserve the rule version associated with the existing evaluation.
@@ -546,10 +592,13 @@ def reevaluate_incident(
             rule_version,
         )
 
-        department = db.scalar(select(Department).where(Department.name == result.department))
-
+        department = _active_routing_department(db, result.department, rule_version, result.rule_id)
+        if department is None:
+            department = _active_routing_department(db, MANUAL_QUEUE)
+            result = result.model_copy(update={"triage_required": True})
         if department is None:
             raise WorkflowViolation("department_not_found", 409)
+        result = result.model_copy(update={"department": department.name})
 
         now = datetime.now(UTC)
         actor_id = UUID(principal.user_id)

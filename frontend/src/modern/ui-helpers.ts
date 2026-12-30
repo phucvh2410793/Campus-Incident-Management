@@ -1,0 +1,80 @@
+import { Droplets, FileText, ShieldCheck, Zap } from 'lucide-react'
+import type { Status } from '../types/incident.ts'
+
+export function errorText(error: unknown): string {
+  const value = error as { error?: { message?: string }; message?: string }
+  return value?.error?.message || value?.message || 'Không thể hoàn tất thao tác. Vui lòng thử lại.'
+}
+
+const HTML_ENTITY_MAP: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#x27;': "'",
+  '&#39;': "'",
+}
+
+/** Decode server-escaped HTML entities safely before React renders them as plain text nodes. */
+export function decodeHtmlEntities(value: string): string {
+  return value.replace(/&(?:amp|lt|gt|quot|#x27|#39);/g, (entity) => HTML_ENTITY_MAP[entity] ?? entity)
+}
+
+const HISTORY_ACTION_LABELS: Record<string, string> = {
+  'incident.created': 'Tạo báo cáo sự cố',
+  'incident.assigned': 'Phân công xử lý',
+  'incident.status_changed': 'Cập nhật trạng thái',
+  'incident.commented': 'Trao đổi / Ghi chú',
+  'incident.supplemented': 'Bổ sung thông tin',
+  'incident.information_requested': 'Yêu cầu bổ sung thông tin',
+  'incident.information_replied': 'Người báo đã trả lời yêu cầu',
+  'incident.resolution_confirmed': 'Người báo xác nhận đã khắc phục',
+  'incident.resolution_disagreed': 'Người báo chưa đồng ý kết quả',
+  'incident.location_corrected': 'Đính chính vị trí sự cố',
+  'incident.manual_triage': 'Phân loại thủ công (Triage)',
+  'incident.priority_changed': 'Điều chỉnh mức ưu tiên',
+  'incident.disposition': 'Kết thúc hồ sơ (Trùng / Không hợp lệ)',
+  'incident.attachment_uploaded': 'Tải lên tệp bằng chứng',
+}
+
+export function formatHistoryAction(action: string): string {
+  return HISTORY_ACTION_LABELS[action] || action.replace(/^incident\./, '').replace(/_/g, ' ')
+}
+
+/** Format a local Date for `<input type="datetime-local">` max attribute without UTC offset bug. */
+export function formatLocalDateTimeInput(date: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+export const categoryInfo: Record<string, { label: string; icon: typeof Droplets; description: string }> = {
+  water_leak: { label: 'Rò rỉ nước', icon: Droplets, description: 'Đường ống, ngập nước, khu vực trơn trượt' },
+  electrical_hazard: { label: 'Nguy hiểm điện', icon: Zap, description: 'Dây điện, ổ cắm, khói hoặc tia lửa' },
+  phishing: { label: 'Lừa đảo trực tuyến', icon: ShieldCheck, description: 'Email, tin nhắn hoặc đường dẫn giả mạo' },
+  other_unknown: { label: 'Vấn đề khác / Chưa rõ', icon: FileText, description: 'Phản ánh khác, góp ý hoặc sự cố chưa xác định rõ nhóm' },
+}
+
+export const statusInfo: Record<Status, string> = {
+  reported: 'Mới tiếp nhận',
+  assigned: 'Đã phân công',
+  in_progress: 'Đang xử lý',
+  resolved: 'Đã giải quyết',
+  closed: 'Đã đóng',
+}
+
+export const priorityLabels: Record<'p1' | 'p2' | 'p3', { text: string; sla: string }> = {
+  p1: { text: 'P1 - Khẩn cấp', sla: '15 phút' },
+  p2: { text: 'P2 - Cao', sla: '2 giờ' },
+  p3: { text: 'P3 - Tiêu chuẩn', sla: '8 giờ' },
+}
+
+export const formatDate = (value: string | null | undefined) =>
+  value
+    ? new Intl.DateTimeFormat('vi-VN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(value))
+    : '—'

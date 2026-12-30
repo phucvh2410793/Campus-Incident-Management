@@ -40,6 +40,7 @@ class NotificationKind(StrEnum):
     INFORMATION_REQUESTED = "information_requested"
     INFORMATION_REPLIED = "information_replied"
     RESOLUTION_FEEDBACK = "resolution_feedback"
+    SLA_ESCALATED = "sla_escalated"
 
 
 class NotificationDeliveryStatus(StrEnum):
@@ -53,7 +54,7 @@ class NotificationDeliveryStatus(StrEnum):
 
 # Regex patterns for prohibited content in notification emails
 PROHIBITED_SECRET_PATTERNS = [
-    re.compile(r"password", re.IGNORECASE),
+    re.compile(r"\bpassword\s*[:=]\s*\S+", re.IGNORECASE),
     re.compile(r"password_hash", re.IGNORECASE),
     re.compile(r"Bearer\s+[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE),
     re.compile(r"access_token", re.IGNORECASE),
@@ -605,6 +606,201 @@ def build_resolution_feedback_notification(
     )
     validate_notification_safety(email)
     return email
+
+
+def build_sla_escalated_notification(
+    incident_id: uuid.UUID,
+    recipient_user_id: uuid.UUID,
+    recipient_email: str,
+    *,
+    department_name: str | None = None,
+    priority: str | None = None,
+    deadline: datetime | None = None,
+    frontend_base_url: str = "http://localhost:5173",
+) -> NotificationEmail:
+    """Build SLA escalation alert email for department managers and assigned handlers."""
+    short_id = str(incident_id)[:8]
+    dept_label = department_name or "Bộ phận phụ trách"
+    priority_label = (priority or "REVIEW").upper()
+    deadline_str = (
+        deadline.strftime("%Y-%m-%d %H:%M:%S UTC") if deadline else "Đã quá hạn tiếp nhận"
+    )
+    link = f"{frontend_base_url.rstrip('/')}/staff/incidents/{incident_id}"
+
+    subject = f"[CIM SLA] Cảnh báo quá hạn tiếp nhận sự cố #{short_id}"
+    body_text = (
+        f"CẢNH BÁO QUÁ HẠN SLA TIẾP NHẬN\n\n"
+        f"Sự cố sau đây đã vượt quá hạn tiếp nhận và vừa được nâng cấp cảnh báo:\n"
+        f"- Mã sự cố: {incident_id}\n"
+        f"- Bộ phận phụ trách: {dept_label}\n"
+        f"- Mức ưu tiên: {priority_label}\n"
+        f"- Hạn tiếp nhận SLA: {deadline_str}\n\n"
+        f"Vui lòng mở cổng xử lý để tiếp nhận hoặc điều phối ngay:\n"
+        f"{link}\n\n"
+        f"Hệ thống quản lý sự cố khuôn viên CIM"
+    )
+
+    email = NotificationEmail(
+        recipient_user_id=recipient_user_id,
+        recipient_email=recipient_email,
+        subject=subject,
+        body_text=body_text,
+        link=link,
+        kind=NotificationKind.SLA_ESCALATED,
+        incident_id=incident_id,
+    )
+    validate_notification_safety(email)
+    return email
+
+
+def resolve_lifecycle_notification_emails(
+    db: Session,
+    *,
+    event_type: str,
+    incident: object,
+    occurred_at: datetime | None = None,
+    frontend_base_url: str = "http://localhost:5173",
+) -> list[NotificationEmail]:
+    """Resolve safe email notifications for core lifecycle events.
+
+    Covers:
+    - incident.reported -> reporter confirmation + P1 alert to active department managers.
+    - incident.assigned -> assigned handler (or active department managers if unassigned).
+    - incident.priority_changed -> P1 alert to active department managers & handler when P1.
+    - sla.escalated -> SLA alert to active department managers & assigned handler.
+    """
+    import sqlalchemy as sa
+
+    from app.models import Department, User
+
+    def _active_user(user_id: uuid.UUID | None) -> User | None:
+        if user_id is None:
+            return None
+        user = db.get(User, user_id)
+        if user is None or not user.is_active:
+            return None
+        return user
+
+    def _active_managers(department_id: uuid.UUID | None) -> list[User]:
+        if department_id is None:
+            return []
+        stmt = (
+            sa.select(User)
+            .where(
+                User.department_id == department_id,
+                User.role == "department_manager",
+                User.is_active.is_(True),
+            )
+            .order_by(User.id.asc())
+        )
+        return list(db.scalars(stmt).all())
+
+    incident_id: uuid.UUID = incident.id  # type: ignore[attr-defined]
+    department_id: uuid.UUID | None = getattr(incident, "department_id", None)
+    dept_name: str | None = None
+    if department_id is not None:
+        dept = db.get(Department, department_id)
+        if dept is not None:
+            dept_name = dept.name
+
+    reporter = _active_user(getattr(incident, "reporter_id", None))
+    handler = _active_user(getattr(incident, "assigned_handler_id", None))
+    managers = _active_managers(department_id)
+    priority: str | None = getattr(incident, "priority", None)
+    triage_required = bool(getattr(incident, "triage_required", False))
+    deadline: datetime | None = getattr(incident, "acknowledgment_deadline_at", None)
+    category_label: str | None = getattr(incident, "category_label", None) or getattr(
+        incident, "category", None
+    )
+    rule_eval = getattr(incident, "rule_evaluation", None) or {}
+    reason: str | None = rule_eval.get("reason") if isinstance(rule_eval, dict) else None
+
+    emails: list[NotificationEmail] = []
+    seen_keys: set[tuple[uuid.UUID, NotificationKind]] = set()
+
+    def _add(email_obj: NotificationEmail) -> None:
+        key = (email_obj.recipient_user_id, email_obj.kind)
+        if key in seen_keys:
+            return
+        seen_keys.add(key)
+        emails.append(email_obj)
+
+    if event_type == "incident.reported":
+        if reporter is not None:
+            _add(
+                build_reported_notification(
+                    incident_id=incident_id,
+                    reporter_user_id=reporter.id,
+                    reporter_email=reporter.email,
+                    category=category_label,
+                    occurred_at=occurred_at,
+                    frontend_base_url=frontend_base_url,
+                )
+            )
+        if priority == "p1" and not triage_required:
+            for mgr in managers:
+                _add(
+                    build_p1_alert_notification(
+                        incident_id=incident_id,
+                        manager_user_id=mgr.id,
+                        manager_email=mgr.email,
+                        reason=reason,
+                        deadline=deadline,
+                        frontend_base_url=frontend_base_url,
+                    )
+                )
+    elif event_type == "incident.assigned":
+        targets = [handler] if handler is not None else managers
+        for recipient in targets:
+            _add(
+                build_assigned_notification(
+                    incident_id=incident_id,
+                    handler_user_id=recipient.id,
+                    handler_email=recipient.email,
+                    department_name=dept_name,
+                    priority=priority.upper() if priority else None,
+                    frontend_base_url=frontend_base_url,
+                )
+            )
+    elif event_type == "incident.priority_changed":
+        if priority == "p1":
+            for mgr in managers:
+                _add(
+                    build_p1_alert_notification(
+                        incident_id=incident_id,
+                        manager_user_id=mgr.id,
+                        manager_email=mgr.email,
+                        reason=reason or "Sự cố vừa được điều chỉnh lên mức ưu tiên P1",
+                        deadline=deadline,
+                        frontend_base_url=frontend_base_url,
+                    )
+                )
+            if handler is not None:
+                _add(
+                    build_p1_alert_notification(
+                        incident_id=incident_id,
+                        manager_user_id=handler.id,
+                        manager_email=handler.email,
+                        reason=reason or "Sự cố vừa được điều chỉnh lên mức ưu tiên P1",
+                        deadline=deadline,
+                        frontend_base_url=frontend_base_url,
+                    )
+                )
+    elif event_type == "sla.escalated":
+        for recipient in [*managers, *([handler] if handler is not None else [])]:
+            _add(
+                build_sla_escalated_notification(
+                    incident_id=incident_id,
+                    recipient_user_id=recipient.id,
+                    recipient_email=recipient.email,
+                    department_name=dept_name,
+                    priority=priority,
+                    deadline=deadline,
+                    frontend_base_url=frontend_base_url,
+                )
+            )
+
+    return emails
 
 
 def resolve_activity_notification_emails(

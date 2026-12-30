@@ -103,6 +103,136 @@
         ]
       }
     },
+    "/api/v1/auth/change-password": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Change Password",
+        "description": "Allow an authenticated user to change their own password and revoke other sessions.",
+        "operationId": "change_password_api_v1_auth_change_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Đổi mật khẩu thành công và xoay vòng phiên",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mật khẩu hiện tại không đúng hoặc chưa đăng nhập",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Mật khẩu mới không hợp lệ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/sessions": {
+      "get": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "List My Sessions",
+        "description": "List active sessions belonging to the current authenticated user.",
+        "operationId": "list_my_sessions_api_v1_auth_sessions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionSummary"
+                  },
+                  "type": "array",
+                  "title": "Response List My Sessions Api V1 Auth Sessions Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/sessions/{session_id}": {
+      "delete": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Revoke My Session",
+        "description": "Revoke one of the authenticated user's own active sessions.",
+        "operationId": "revoke_my_session_api_v1_auth_sessions__session_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/me": {
       "get": {
         "tags": [
@@ -3375,6 +3505,33 @@
         }
       }
     },
+    "/api/v1/incidents/dashboard/summary": {
+      "get": {
+        "tags": [
+          "incidents"
+        ],
+        "summary": "Staff Dashboard Summary",
+        "description": "Server-side aggregated KPIs and top urgent incidents for staff dashboards.",
+        "operationId": "staff_dashboard_summary_api_v1_incidents_dashboard_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardSummaryResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/incidents/catalog": {
       "get": {
         "tags": [
@@ -5483,6 +5640,28 @@
         ],
         "title": "CategorySummary"
       },
+      "ChangePasswordRequest": {
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Current Password"
+          },
+          "new_password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 12,
+            "title": "New Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "ChangePasswordRequest"
+      },
       "ClaimNotificationRequest": {
         "properties": {
           "event_id": {
@@ -5842,6 +6021,57 @@
         },
         "type": "object",
         "title": "ConfirmationView"
+      },
+      "DashboardSummaryResponse": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "active": {
+            "type": "integer",
+            "title": "Active"
+          },
+          "unacknowledged": {
+            "type": "integer",
+            "title": "Unacknowledged"
+          },
+          "awaiting_information": {
+            "type": "integer",
+            "title": "Awaiting Information"
+          },
+          "overdue": {
+            "type": "integer",
+            "title": "Overdue"
+          },
+          "in_progress": {
+            "type": "integer",
+            "title": "In Progress"
+          },
+          "resolved_or_closed": {
+            "type": "integer",
+            "title": "Resolved Or Closed"
+          },
+          "urgent_items": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentSummary"
+            },
+            "type": "array",
+            "title": "Urgent Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "active",
+          "unacknowledged",
+          "awaiting_information",
+          "overdue",
+          "in_progress",
+          "resolved_or_closed",
+          "urgent_items"
+        ],
+        "title": "DashboardSummaryResponse"
       },
       "DeadLetterSummaryResponse": {
         "properties": {
@@ -7092,6 +7322,17 @@
             ],
             "title": "Department Id"
           },
+          "department_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Name"
+          },
           "assigned_handler_id": {
             "anyOf": [
               {
@@ -7103,6 +7344,17 @@
               }
             ],
             "title": "Assigned Handler Id"
+          },
+          "assigned_handler_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Handler Name"
           },
           "rule_evaluation": {
             "anyOf": [
@@ -7286,6 +7538,17 @@
               }
             ],
             "title": "Department Id"
+          },
+          "department_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Name"
           },
           "reported_at": {
             "type": "string",
@@ -8164,11 +8427,9 @@
           },
           "category": {
             "type": "string",
-            "enum": [
-              "water_leak",
-              "electrical_hazard",
-              "phishing"
-            ],
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9_-]*$",
             "title": "Category"
           },
           "condition": {
@@ -8387,6 +8648,36 @@
           "created_at"
         ],
         "title": "RuleVersionSummary"
+      },
+      "SessionSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "is_current": {
+            "type": "boolean",
+            "title": "Is Current"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "expires_at",
+          "is_current"
+        ],
+        "title": "SessionSummary"
       },
       "SlaCheckResponse": {
         "properties": {

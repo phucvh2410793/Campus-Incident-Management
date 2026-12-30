@@ -174,6 +174,10 @@ def test_two_supplements_with_one_version_cannot_both_commit(test_engine):
         assert sorted(outcomes) == ["created", "version_conflict"]
         with factory() as db:
             assert db.get(Incident, incident_id).version == 2
+            event = db.scalars(
+                sa.select(OutboxEvent).where(OutboxEvent.incident_id == incident_id)
+            ).one()
+            assert event.event_type == "incident.supplemented"
             assert (
                 db.scalar(
                     sa.select(sa.func.count())
@@ -184,6 +188,7 @@ def test_two_supplements_with_one_version_cannot_both_commit(test_engine):
             )
     finally:
         with factory.begin() as db:
+            db.execute(sa.delete(OutboxEvent).where(OutboxEvent.incident_id == incident_id))
             db.execute(sa.delete(AuditLog).where(AuditLog.incident_id == incident_id))
             db.execute(
                 sa.delete(IncidentSupplement).where(IncidentSupplement.incident_id == incident_id)

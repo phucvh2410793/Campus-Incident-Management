@@ -8,6 +8,7 @@ import {
   MapPin,
   Plus,
   RefreshCw,
+  Search,
   ShieldAlert,
   Users,
 } from 'lucide-react'
@@ -15,17 +16,20 @@ import type { Role, UserSummary } from '../types/auth.ts'
 import { demoClient } from '../api/demo-client.ts'
 import {
   adminCatalogAdapter,
+  type AdminAuditLogItem,
+  type AdminRuleVersion,
   type CatalogAdapterMode,
   type CatalogCategory,
   type CatalogDepartment,
   type CatalogLocation,
   type LocationType,
 } from '../api/admin-catalog-adapter.ts'
-import { errorText } from '../App.tsx'
+import { CursorPager } from './CursorPager.tsx'
 import { Loading, Metric } from './ReporterWorkspace.tsx'
+import { errorText, formatDate } from './ui-helpers.ts'
 
-type AdminTab = 'categories' | 'departments' | 'locations' | 'users'
-const ADMIN_TABS: AdminTab[] = ['categories', 'departments', 'locations', 'users']
+type AdminTab = 'categories' | 'departments' | 'locations' | 'users' | 'rules' | 'audit'
+const ADMIN_TABS: AdminTab[] = ['categories', 'departments', 'locations', 'users', 'rules', 'audit']
 
 const ROLE_LABELS: Record<Role, string> = {
   reporter: 'Người báo cáo',
@@ -53,6 +57,12 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
   const [departments, setDepartments] = useState<CatalogDepartment[]>([])
   const [locations, setLocations] = useState<CatalogLocation[]>([])
   const [users, setUsers] = useState<UserSummary[]>([])
+  const [userSearch, setUserSearch] = useState('')
+  const [userCursors, setUserCursors] = useState<Array<string | undefined>>([undefined])
+  const [userNextCursor, setUserNextCursor] = useState<string | null>(null)
+  const [rules, setRules] = useState<AdminRuleVersion[]>([])
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLogItem[]>([])
+  const [auditFilter, setAuditFilter] = useState('')
 
   const [errorNotice, setErrorNotice] = useState<{ kind: 'forbidden' | 'conflict' | 'error'; text: string } | null>(null)
   const [successNotice, setSuccessNotice] = useState('')
@@ -84,6 +94,8 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
   const [userPassword, setUserPassword] = useState('')
   const [editingUserId, setEditingUserId] = useState<string | null>(null)
 
+  const userCursor = userCursors.at(-1)
+
   const refresh = () => {
     setLoading(true)
     setRevision((v) => v + 1)
@@ -95,6 +107,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
     setAdapterMode(next)
     setErrorNotice(null)
     setSuccessNotice('')
+    setUserCursors([undefined])
     setLoading(true)
     setRevision((v) => v + 1)
   }
@@ -125,14 +138,16 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
       demoClient.listAdminCategories(),
       demoClient.listAdminDepartments(),
       demoClient.listAdminLocations(),
-      demoClient.listAdminUsers(),
+      demoClient.listAdminRules().catch(() => [] as AdminRuleVersion[]),
+      demoClient.listAdminAuditLogs(auditFilter || undefined).catch(() => [] as AdminAuditLogItem[]),
     ])
-      .then(([cats, depts, locs, usrs]) => {
+      .then(([cats, depts, locs, ruleList, logs]) => {
         if (!active) return
         setCategories(cats)
         setDepartments(depts)
         setLocations(locs)
-        setUsers(usrs)
+        setRules(ruleList)
+        setAuditLogs(logs)
         setErrorNotice(null)
       })
       .catch((err) => {
@@ -144,7 +159,28 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
     return () => {
       active = false
     }
-  }, [revision, user.id, adapterMode])
+  }, [revision, user.id, adapterMode, auditFilter])
+
+  useEffect(() => {
+    let active = true
+    demoClient
+      .listAdminUsersPage({
+        limit: 20,
+        cursor: userCursor,
+        q: userSearch.trim() || undefined,
+      })
+      .then((page) => {
+        if (!active) return
+        setUsers(page.items)
+        setUserNextCursor(page.next_cursor)
+      })
+      .catch((err) => {
+        if (active) handleApiError(err)
+      })
+    return () => {
+      active = false
+    }
+  }, [revision, user.id, adapterMode, userCursor, userSearch])
 
   const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, current: AdminTab) => {
     const idx = ADMIN_TABS.indexOf(current)
@@ -281,17 +317,21 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
     runMutation(async () => {
       const deptVal = userRole === 'handler' || userRole === 'department_manager' ? userDeptId || null : null
       if (editingUserId) {
+        const trimmedPass = userPassword.trim()
         const updated = await demoClient.updateAdminUser(editingUserId, {
           display_name: userName,
           role: userRole,
           department_id: deptVal,
+          ...(trimmedPass ? { password: trimmedPass } : {}),
         })
         setEditingUserId(null)
         setUserEmail('')
         setUserName('')
         setUserPassword('')
         setUserDeptId('')
-        return `Đã cập nhật tài khoản "${updated.display_name}" (${ROLE_LABELS[updated.role]}).`
+        return trimmedPass
+          ? `Đã cập nhật tài khoản "${updated.display_name}" và đặt lại mật khẩu mới (các phiên cũ đã bị thu hồi).`
+          : `Đã cập nhật tài khoản "${updated.display_name}" (${ROLE_LABELS[updated.role]}).`
       }
       const created = await demoClient.createAdminUser({
         email: userEmail,
@@ -314,6 +354,13 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
       return updated.is_active
         ? `Đã mở khóa tài khoản "${updated.display_name}".`
         : `Đã vô hiệu hóa tài khoản "${updated.display_name}" và thu hồi phiên đăng nhập đang hoạt động.`
+    })
+  }
+
+  const activateRule = (ruleVersion: AdminRuleVersion) => {
+    runMutation(async () => {
+      const activated = await demoClient.activateAdminRuleVersion(ruleVersion.id)
+      return `Đã kích hoạt bộ quy tắc "${activated.version}". Mọi báo cáo mới sẽ đánh giá theo phiên bản này.`
     })
   }
 
@@ -341,19 +388,21 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
       <section className="m-page-heading">
         <div>
           <span className="m-eyebrow">QUẢN TRỊ HỆ THỐNG · {user.display_name}</span>
-          <h1>Quản trị danh mục & người dùng</h1>
-          <p>Thêm, chỉnh sửa và vô hiệu hóa danh mục sự cố, bộ phận, vị trí và tài khoản theo API N1.</p>
+          <h1>Quản trị danh mục, người dùng & quy tắc</h1>
+          <p>Quản lý danh mục sự cố, bộ phận, vị trí khuôn viên, tài khoản, quy tắc phân loại và nhật ký kiểm toán.</p>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className={`m-adapter-toggle ${adapterMode === 'real' ? 'real' : 'mock'}`}
-            onClick={toggleAdapterMode}
-            aria-label={`Chế độ kết nối hiện tại: ${adapterMode === 'real' ? 'API Thật' : 'Mock Adapter'}`}
-          >
-            <Database size={15} />
-            <span>Nguồn: {adapterMode === 'real' ? 'API Thật (DB)' : 'Mock Adapter'}</span>
-          </button>
+          {import.meta.env.DEV && (
+            <button
+              type="button"
+              className={`m-adapter-toggle ${adapterMode === 'real' ? 'real' : 'mock'}`}
+              onClick={toggleAdapterMode}
+              aria-label={`Chế độ kết nối hiện tại: ${adapterMode === 'real' ? 'API Thật' : 'Mock Adapter'}`}
+            >
+              <Database size={15} />
+              <span>Nguồn: {adapterMode === 'real' ? 'API Thật (DB)' : 'Mock Adapter'}</span>
+            </button>
+          )}
           <button className="m-button secondary" onClick={refresh}>
             <RefreshCw size={17} /> Làm mới
           </button>
@@ -380,9 +429,9 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
           icon={MapPin}
         />
         <Metric
-          label="Tài khoản hoạt động"
+          label="Tài khoản (trang này)"
           value={users.filter((u) => u.is_active).length}
-          note={`Tổng ${users.length} người dùng`}
+          note={`Hiển thị ${users.length} tài khoản`}
           icon={Users}
         />
       </section>
@@ -401,8 +450,8 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
             {errorNotice.kind === 'forbidden'
               ? 'Lỗi quyền truy cập (403):'
               : errorNotice.kind === 'conflict'
-              ? 'Xung đột / Ràng buộc phụ thuộc (409):'
-              : 'Không thể hoàn tất thao tác:'}
+                ? 'Xung đột / Ràng buộc phụ thuộc (409):'
+                : 'Không thể hoàn tất thao tác:'}
           </strong>
           <p style={{ margin: '4px 0 0' }}>{errorNotice.text}</p>
         </div>
@@ -426,7 +475,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
             onClick={() => setTab('categories')}
             onKeyDown={(e) => handleTabKeyDown(e, 'categories')}
           >
-            Danh mục sự cố ({categories.length})
+            Danh mục ({categories.length})
           </button>
           <button
             role="tab"
@@ -456,7 +505,27 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
             onClick={() => setTab('users')}
             onKeyDown={(e) => handleTabKeyDown(e, 'users')}
           >
-            Người dùng ({users.length})
+            Người dùng
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'rules'}
+            tabIndex={tab === 'rules' ? 0 : -1}
+            className={tab === 'rules' ? 'active' : ''}
+            onClick={() => setTab('rules')}
+            onKeyDown={(e) => handleTabKeyDown(e, 'rules')}
+          >
+            Quy tắc ({rules.length})
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'audit'}
+            tabIndex={tab === 'audit' ? 0 : -1}
+            className={tab === 'audit' ? 'active' : ''}
+            onClick={() => setTab('audit')}
+            onKeyDown={(e) => handleTabKeyDown(e, 'audit')}
+          >
+            Nhật ký kiểm toán
           </button>
         </div>
 
@@ -766,10 +835,10 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
               ))}
             </div>
           </div>
-        ) : (
+        ) : tab === 'users' ? (
           <div className="m-admin-body">
             <form className="m-admin-form" onSubmit={submitUser}>
-              <h3>{editingUserId ? 'Chỉnh sửa người dùng' : 'Tạo tài khoản mới'}</h3>
+              <h3>{editingUserId ? 'Chỉnh sửa / Đặt lại mật khẩu tài khoản' : 'Tạo tài khoản mới'}</h3>
               <div className="m-form-grid">
                 <label className="m-field">
                   Email <b>*</b>
@@ -817,19 +886,24 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                       ))}
                   </select>
                 </label>
-                {!editingUserId && (
-                  <label className="m-field full">
-                    Mật khẩu khởi tạo (tối thiểu 12 ký tự) <b>*</b>
-                    <input
-                      type="password"
-                      value={userPassword}
-                      onChange={(e) => setUserPassword(e.target.value)}
-                      minLength={12}
-                      placeholder="Nhập mật khẩu tối thiểu 12 ký tự"
-                      required
-                    />
-                  </label>
-                )}
+                <label className="m-field full">
+                  {editingUserId
+                    ? 'Đặt lại mật khẩu mới (để trống nếu giữ nguyên, tối thiểu 12 ký tự)'
+                    : 'Mật khẩu khởi tạo (tối thiểu 12 ký tự) '}
+                  {!editingUserId && <b>*</b>}
+                  <input
+                    type="password"
+                    value={userPassword}
+                    onChange={(e) => setUserPassword(e.target.value)}
+                    minLength={userPassword ? 12 : undefined}
+                    placeholder={
+                      editingUserId
+                        ? 'Nhập mật khẩu mới nếu cần reset cho người dùng'
+                        : 'Nhập mật khẩu tối thiểu 12 ký tự'
+                    }
+                    required={!editingUserId}
+                  />
+                </label>
               </div>
               <div className="m-admin-form-actions">
                 {editingUserId && (
@@ -852,6 +926,21 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                 </button>
               </div>
             </form>
+
+            <div className="m-toolbar">
+              <label className="m-search">
+                <Search size={18} />
+                <input
+                  value={userSearch}
+                  maxLength={120}
+                  onChange={(e) => {
+                    setUserCursors([undefined])
+                    setUserSearch(e.target.value)
+                  }}
+                  placeholder="Tìm người dùng theo tên hoặc email"
+                />
+              </label>
+            </div>
 
             <div className="m-admin-list">
               {users.map((u) => (
@@ -878,9 +967,10 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                         setUserName(u.display_name)
                         setUserRole(u.role)
                         setUserDeptId(u.department_id || '')
+                        setUserPassword('')
                       }}
                     >
-                      Sửa
+                      Sửa / Reset MK
                     </button>
                     <button
                       type="button"
@@ -893,6 +983,87 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </div>
                 </div>
               ))}
+            </div>
+
+            <CursorPager
+              page={userCursors.length}
+              hasNext={Boolean(userNextCursor)}
+              onPrevious={() => setUserCursors((prev) => prev.slice(0, -1))}
+              onNext={() => {
+                if (userNextCursor) setUserCursors((prev) => [...prev, userNextCursor])
+              }}
+            />
+          </div>
+        ) : tab === 'rules' ? (
+          <div className="m-admin-body">
+            <h3>Phiên bản bộ quy tắc phân loại ({rules.length})</h3>
+            <p className="m-muted">
+              Mọi báo cáo mới sẽ được phân loại theo phiên bản đang kích hoạt. Báo cáo cũ chỉ đổi phân loại khi quản trị viên đánh giá lại thủ công.
+            </p>
+            <div className="m-admin-list">
+              {rules.map((rv) => (
+                <div className="m-admin-row" key={rv.id}>
+                  <div className="m-admin-row-main">
+                    <strong>
+                      {rv.version} <code>{rv.rules.length} quy tắc</code>
+                    </strong>
+                    <small>Tạo lúc: {formatDate(rv.created_at)}</small>
+                  </div>
+                  <div className="m-admin-row-actions">
+                    <span className={`m-status ${rv.is_active ? 'resolved' : 'closed'}`}>
+                      <i />
+                      {rv.is_active ? 'Đang kích hoạt' : 'Chưa kích hoạt'}
+                    </span>
+                    {!rv.is_active && (
+                      <button
+                        type="button"
+                        className="m-button primary"
+                        disabled={busy}
+                        onClick={() => activateRule(rv)}
+                      >
+                        Kích hoạt
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="m-admin-body">
+            <div className="m-toolbar">
+              <select
+                aria-label="Lọc loại đối tượng kiểm toán"
+                value={auditFilter}
+                onChange={(e) => setAuditFilter(e.target.value)}
+              >
+                <option value="">Tất cả đối tượng</option>
+                <option value="user">Người dùng</option>
+                <option value="department">Bộ phận</option>
+                <option value="category">Danh mục</option>
+                <option value="location">Vị trí</option>
+                <option value="rule_version">Phiên bản quy tắc</option>
+                <option value="outbox_event">Sự kiện Automation</option>
+              </select>
+            </div>
+            <div className="m-admin-list">
+              {auditLogs.length === 0 ? (
+                <p className="m-muted">Chưa có bản ghi nhật ký quản trị phù hợp.</p>
+              ) : (
+                auditLogs.map((log) => (
+                  <div className="m-admin-row" key={log.id}>
+                    <div className="m-admin-row-main">
+                      <strong>
+                        {log.action} <code>{log.target_type}</code>
+                      </strong>
+                      <small>
+                        Target: #{log.target_id.slice(0, 8)} · Request: #{log.request_id.slice(0, 8)} ·{' '}
+                        {formatDate(log.created_at)}
+                      </small>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         )}

@@ -6,8 +6,11 @@ import {
   type ExperienceAdapterMode,
   type InboxNotificationItem,
 } from '../api/reporter-experience-adapter.ts'
-import { errorText } from '../App.tsx'
-import { ErrorState, formatDate, Loading } from './ReporterWorkspace.tsx'
+import { CursorPager } from './CursorPager.tsx'
+import { ErrorState, Loading } from './ReporterWorkspace.tsx'
+import { errorText, formatDate } from './ui-helpers.ts'
+
+const INBOX_PAGE_SIZE = 20
 
 export function ReporterInbox({
   onOpenIncident,
@@ -19,6 +22,8 @@ export function ReporterInbox({
   const [items, setItems] = useState<InboxNotificationItem[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [unreadOnly, setUnreadOnly] = useState(false)
+  const [cursors, setCursors] = useState<Array<string | undefined>>([undefined])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
@@ -27,11 +32,13 @@ export function ReporterInbox({
   const [adapterMode, setAdapterMode] = useState<ExperienceAdapterMode>(() =>
     reporterExperienceAdapter.getMode()
   )
+  const cursor = cursors.at(-1)
 
   const refresh = () => {
     setLoading(true)
     setError('')
     setActionError('')
+    setCursors([undefined])
     setRevision((v) => v + 1)
   }
 
@@ -45,10 +52,11 @@ export function ReporterInbox({
   useEffect(() => {
     let active = true
     demoClient
-      .getPersonalInbox({ unread_only: unreadOnly, limit: 50 })
+      .getPersonalInbox({ unread_only: unreadOnly, limit: INBOX_PAGE_SIZE, cursor })
       .then((res) => {
         if (!active) return
         setItems(res.items)
+        setNextCursor(res.next_cursor)
         setUnreadCount(res.unread_count)
         onUnreadChanged?.(res.unread_count)
         setError('')
@@ -62,7 +70,7 @@ export function ReporterInbox({
     return () => {
       active = false
     }
-  }, [revision, unreadOnly, adapterMode, onUnreadChanged])
+  }, [revision, unreadOnly, adapterMode, cursor, onUnreadChanged])
 
   const markAllRead = async () => {
     if (busy || unreadCount === 0) return
@@ -99,20 +107,22 @@ export function ReporterInbox({
     <>
       <section className="m-page-heading">
         <div>
-          <span className="m-eyebrow">HỘP THƯ CÁ NHÂN · N5 INBOX</span>
+          <span className="m-eyebrow">HỘP THƯ CÁ NHÂN</span>
           <h1>Thông báo của bạn</h1>
           <p>Theo dõi yêu cầu bổ sung, cập nhật tiến độ và mở thẳng hồ sơ sự cố liên quan.</p>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className={`m-adapter-toggle ${adapterMode === 'real' ? 'real' : 'mock'}`}
-            onClick={toggleAdapterMode}
-            aria-label={`Chế độ kết nối inbox: ${adapterMode === 'real' ? 'API Thật' : 'Mock Adapter'}`}
-          >
-            <Database size={15} />
-            <span>Nguồn: {adapterMode === 'real' ? 'API Thật (DB)' : 'Mock Adapter'}</span>
-          </button>
+          {import.meta.env.DEV && (
+            <button
+              type="button"
+              className={`m-adapter-toggle ${adapterMode === 'real' ? 'real' : 'mock'}`}
+              onClick={toggleAdapterMode}
+              aria-label={`Chế độ kết nối inbox: ${adapterMode === 'real' ? 'API Thật' : 'Mock Adapter'}`}
+            >
+              <Database size={15} />
+              <span>Nguồn: {adapterMode === 'real' ? 'API Thật (DB)' : 'Mock Adapter'}</span>
+            </button>
+          )}
           <button
             type="button"
             className="m-button secondary"
@@ -148,6 +158,7 @@ export function ReporterInbox({
               className={`m-button ${!unreadOnly ? 'primary' : 'secondary'}`}
               onClick={() => {
                 setLoading(true)
+                setCursors([undefined])
                 setUnreadOnly(false)
               }}
             >
@@ -160,6 +171,7 @@ export function ReporterInbox({
               className={`m-button ${unreadOnly ? 'primary' : 'secondary'}`}
               onClick={() => {
                 setLoading(true)
+                setCursors([undefined])
                 setUnreadOnly(true)
               }}
             >
@@ -198,8 +210,7 @@ export function ReporterInbox({
                   </strong>
                   <p>{item.summary}</p>
                   <small>
-                    Hồ sơ #{item.incident_id.slice(0, 8)} · {formatDate(item.occurred_at)} ·{' '}
-                    <code>{item.deep_link}</code>
+                    Hồ sơ #{item.incident_id.slice(0, 8)} · {formatDate(item.occurred_at)}
                   </small>
                 </div>
                 <ChevronRight size={18} className="m-row-chevron" aria-hidden="true" />
@@ -216,6 +227,22 @@ export function ReporterInbox({
                 : 'Khi nhân viên yêu cầu bổ sung hoặc cập nhật tiến độ báo cáo, thông báo sẽ hiện tại đây.'}
             </p>
           </div>
+        )}
+        {!loading && !error && (
+          <CursorPager
+            page={cursors.length}
+            hasNext={Boolean(nextCursor)}
+            onPrevious={() => {
+              setLoading(true)
+              setCursors((prev) => prev.slice(0, -1))
+            }}
+            onNext={() => {
+              if (nextCursor) {
+                setLoading(true)
+                setCursors((prev) => [...prev, nextCursor])
+              }
+            }}
+          />
         )}
       </section>
     </>

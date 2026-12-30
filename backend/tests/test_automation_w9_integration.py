@@ -205,8 +205,17 @@ def test_content_guard_rejects_secrets_in_public_email():
             reporter_user_id=reporter_id,
             reporter_email="reporter@demo.invalid",
             new_state="resolved",
-            resolution_summary="Đã reset password cho tài khoản của bạn",
+            resolution_summary="Temporary password: demo-secret-value",
         )
+
+    email = build_public_state_notification(
+        incident_id=incident_id,
+        reporter_user_id=reporter_id,
+        reporter_email="reporter@demo.invalid",
+        new_state="resolved",
+        resolution_summary="Đã xử lý email phishing yêu cầu đổi password",
+    )
+    assert "phishing" in email.body_text
 
 
 # ===========================================================================

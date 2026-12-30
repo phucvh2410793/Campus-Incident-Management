@@ -48,6 +48,13 @@ export interface DemoSession {
 let session: DemoSession | null = null
 let restorePromise: Promise<DemoSession | null> | null = null
 
+export interface AccountSession {
+  id: string
+  created_at: string
+  expires_at: string
+  is_current: boolean
+}
+
 export const demoClient = {
   // N6-W11: Đặt lại dữ liệu demo người báo cáo về trạng thái gốc
   resetReporterDemoData(): void {
@@ -188,11 +195,67 @@ export const demoClient = {
     }
   },
 
+  async changePassword(currentPassword: string, newPassword: string): Promise<DemoSession> {
+    if (!session) throw new Error('Vui lòng đăng nhập trước khi đổi mật khẩu.')
+    if (staffApiAdapter.getMode() !== 'real') {
+      if (newPassword.length < 12) throw new Error('Mật khẩu mới phải có tối thiểu 12 ký tự.')
+      return session
+    }
+    const resp = await fetch('/api/v1/auth/change-password', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.accessToken}`,
+      },
+      credentials: 'include',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    })
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({}))
+      throw new Error(body?.error?.message || 'Không thể đổi mật khẩu. Vui lòng kiểm tra lại.')
+    }
+    const data = await resp.json()
+    session = { user: data.user, accessToken: data.access_token }
+    staffApiAdapter.setBearerToken(data.access_token)
+    reporterApiAdapter.setBearerToken(data.access_token)
+    adminCatalogAdapter.setBearerToken(data.access_token)
+    reporterExperienceAdapter.setBearerToken(data.access_token)
+    return session
+  },
+
+  async listSessions(): Promise<AccountSession[]> {
+    if (!session) throw new Error('Vui lòng đăng nhập.')
+    const response = await fetch('/api/v1/auth/sessions', {
+      headers: { Authorization: `Bearer ${session.accessToken}` },
+      credentials: 'include',
+    })
+    if (!response.ok) throw new Error('Không thể tải danh sách phiên đăng nhập.')
+    return response.json()
+  },
+
+  async revokeSession(id: string): Promise<void> {
+    if (!session) throw new Error('Vui lòng đăng nhập.')
+    const response = await fetch(`/api/v1/auth/sessions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${session.accessToken}` },
+      credentials: 'include',
+    })
+    if (!response.ok && response.status !== 404) {
+      throw new Error('Không thể thu hồi phiên đăng nhập.')
+    }
+  },
+
   async reporterIncidents(): Promise<IncidentSummary[]> {
-    if (!session || !['reporter', 'administrator'].includes(session.user.role)) {
-      throw new Error('Bạn cần đăng nhập bằng tài khoản người báo cáo.')
+    if (!session) {
+      throw new Error('Bạn cần đăng nhập để xem báo cáo của mình.')
     }
     return (await reporterApiAdapter.getMyIncidents(session.user.id, { limit: 100 })).items
+  },
+  async staffDashboardSummary() {
+    if (!session || session.user.role === 'reporter') {
+      throw new Error('Tài khoản không có quyền xem bảng tổng quan nhân viên.')
+    }
+    return staffApiAdapter.getDashboardSummary(session.user)
   },
   async staffIncidents(
     filters: StaffQueueParams = {}
@@ -215,8 +278,8 @@ export const demoClient = {
     idempotencyKey: string,
     draftVersion?: number
   ): Promise<{ status: 200 | 201; data: IncidentResponse }> {
-    if (!session || !['reporter', 'administrator'].includes(session.user.role)) {
-      throw new Error('Bạn cần đăng nhập bằng tài khoản người báo cáo.')
+    if (!session) {
+      throw new Error('Bạn cần đăng nhập trước khi gửi báo cáo sự cố.')
     }
     const res = await reporterApiAdapter.createIncident(input, idempotencyKey, session.user.id, draftVersion)
     return res
@@ -227,8 +290,8 @@ export const demoClient = {
     file: MockAttachmentInput,
     expectedVersion: number
   ): Promise<AttachmentSummary> {
-    if (!session || !['reporter', 'administrator'].includes(session.user.role)) {
-      throw new Error('Bạn cần đăng nhập bằng tài khoản người báo cáo.')
+    if (!session) {
+      throw new Error('Bạn cần đăng nhập trước khi tải tệp đính kèm.')
     }
     const att = await reporterApiAdapter.uploadAttachment(incidentId, file, expectedVersion, session.user.id)
     return att
@@ -237,14 +300,14 @@ export const demoClient = {
   async getMyIncidents(
     params?: ReporterIncidentParams
   ): Promise<PaginatedResult<IncidentSummary>> {
-    if (!session || !['reporter', 'administrator'].includes(session.user.role)) {
-      throw new Error('Bạn cần đăng nhập bằng tài khoản người báo cáo.')
+    if (!session) {
+      throw new Error('Bạn cần đăng nhập để xem danh sách báo cáo của bạn.')
     }
     return reporterApiAdapter.getMyIncidents(session.user.id, params)
   },
   async getMyIncidentCounts() {
-    if (!session || !['reporter', 'administrator'].includes(session.user.role)) {
-      throw new Error('Bạn cần đăng nhập bằng tài khoản người báo cáo.')
+    if (!session) {
+      throw new Error('Bạn cần đăng nhập để xem thống kê báo cáo của bạn.')
     }
     return reporterApiAdapter.getMyIncidentCounts(session.user.id)
   },
@@ -263,8 +326,8 @@ export const demoClient = {
     id: string,
     input: SupplementIncidentInput
   ): Promise<{ id: string; created_at: string; incident_version: number }> {
-    if (!session || !['reporter', 'administrator'].includes(session.user.role)) {
-      throw new Error('Bạn cần đăng nhập bằng tài khoản người báo cáo.')
+    if (!session) {
+      throw new Error('Bạn cần đăng nhập để bổ sung thông tin.')
     }
     return reporterApiAdapter.supplementIncident(id, input, session.user.id)
   },
@@ -431,6 +494,29 @@ export const demoClient = {
 
   async listAdminUsers(filters?: { role?: UserSummary['role']; department_id?: string; is_active?: boolean }) {
     return adminCatalogAdapter.listAdminUsers(session?.user || null, filters)
+  },
+
+  async listAdminUsersPage(filters?: {
+    role?: UserSummary['role']
+    department_id?: string
+    is_active?: boolean
+    q?: string
+    cursor?: string
+    limit?: number
+  }) {
+    return adminCatalogAdapter.listAdminUsersPage(session?.user || null, filters)
+  },
+
+  async listAdminRules() {
+    return adminCatalogAdapter.listAdminRules(session?.user || null)
+  },
+
+  async activateAdminRuleVersion(id: string) {
+    return adminCatalogAdapter.activateAdminRuleVersion(id, session?.user || null)
+  },
+
+  async listAdminAuditLogs(targetType?: string) {
+    return adminCatalogAdapter.listAdminAuditLogs(session?.user || null, targetType)
   },
 
   async createAdminUser(input: AdminUserCreateInput) {

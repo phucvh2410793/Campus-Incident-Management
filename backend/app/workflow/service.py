@@ -101,10 +101,15 @@ class AssignmentService:
                 .with_for_update(read=True)
                 .execution_options(populate_existing=True)
             )
-            if department is None or department.name.casefold() in {
-                "triage_queue",
-                MANUAL_QUEUE.casefold(),
-            }:
+            if (
+                department is None
+                or not department.is_active
+                or department.name.casefold()
+                in {
+                    "triage_queue",
+                    MANUAL_QUEUE.casefold(),
+                }
+            ):
                 raise WorkflowViolation("validation_error", 422)
             if payload.handler_id is not None:
                 handler = self.session.scalar(

@@ -1,7 +1,7 @@
 """Contracts for the small W6 administrator API."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.auth.router import LoginRequest
 
 Role = Literal["reporter", "handler", "department_manager", "administrator"]
-Category = Literal["water_leak", "electrical_hazard", "phishing"]
+Category = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")]
 
 
 class UserCreate(BaseModel):
@@ -223,8 +223,8 @@ class RuleDefinition(BaseModel):
                 "interaction": {"none", "clicked_link", "entered_information", "unknown"},
             },
         }
-        allowed = fields[self.category]
-        if any(
+        allowed = fields.get(self.category)
+        if allowed is not None and any(
             key not in allowed or value not in allowed[key] for key, value in self.condition.items()
         ):
             raise ValueError("Condition does not match the category answers")

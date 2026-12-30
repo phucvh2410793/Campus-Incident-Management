@@ -161,7 +161,9 @@ class IncidentResponse(BaseModel):
     severity: str | None
     priority: str | None
     department_id: UUID | None
+    department_name: str | None = None
     assigned_handler_id: UUID | None
+    assigned_handler_name: str | None = None
     rule_evaluation: dict | None
     reported_at: datetime
     assigned_at: datetime | None
@@ -185,9 +187,21 @@ class IncidentSummary(BaseModel):
     priority: str | None
     triage_required: bool
     department_id: UUID | None
+    department_name: str | None = None
     reported_at: datetime
     acknowledgment_deadline_at: datetime | None
     overdue: bool = False
+
+
+class DashboardSummaryResponse(BaseModel):
+    total: int
+    active: int
+    unacknowledged: int
+    awaiting_information: int
+    overdue: int
+    in_progress: int
+    resolved_or_closed: int
+    urgent_items: list[IncidentSummary]
 
 
 class ReporterIncidentCounts(BaseModel):

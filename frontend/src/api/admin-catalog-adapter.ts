@@ -91,6 +91,39 @@ export interface AdminUserPatchInput {
   password?: string
 }
 
+export interface AdminUserPage {
+  items: UserSummary[]
+  next_cursor: string | null
+}
+
+export interface AdminRuleVersion {
+  id: string
+  version: string
+  rules: Array<{
+    rule_id: string
+    category: string
+    condition: Record<string, string>
+    severity: string
+    priority: string
+    department: string
+    reason: string
+  }>
+  is_active: boolean
+  created_at: string
+}
+
+export interface AdminAuditLogItem {
+  id: string
+  actor_id: string
+  action: string
+  target_type: string
+  target_id: string
+  request_id: string
+  before: Record<string, unknown>
+  after: Record<string, unknown>
+  created_at: string
+}
+
 export interface AdminApiError {
   error: {
     code: string
@@ -746,6 +779,120 @@ class AdminCatalogAdapter {
   // ============================================================================
   // ADMIN USERS (/api/v1/admin/users)
   // ============================================================================
+
+  async listAdminUsersPage(
+    actor: UserSummary | null,
+    filters?: {
+      role?: Role
+      department_id?: string
+      is_active?: boolean
+      q?: string
+      cursor?: string
+      limit?: number
+    }
+  ): Promise<AdminUserPage> {
+    const limit = filters?.limit || 20
+    if (this.mode === 'real') {
+      const query = new URLSearchParams()
+      query.set('limit', String(limit))
+      if (filters?.cursor) query.set('cursor', filters.cursor)
+      if (filters?.role) query.set('role', filters.role)
+      if (filters?.department_id) query.set('department_id', normalizeDeptId(filters.department_id) || '')
+      if (filters?.is_active !== undefined) query.set('is_active', String(filters.is_active))
+      if (filters?.q && filters.q.trim()) query.set('q', filters.q.trim())
+      const res = await fetch(`${this.baseUrl}/admin/users?${query.toString()}`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      const data = await res.json()
+      return {
+        items: Array.isArray(data) ? data : data.items || [],
+        next_cursor: data.next_cursor || null,
+      }
+    }
+    this.assertAdmin(actor)
+    const normDept = normalizeDeptId(filters?.department_id)
+    const term = filters?.q?.trim().toLowerCase() || ''
+    const filtered = this.users
+      .filter((u) => !filters?.role || u.role === filters.role)
+      .filter((u) => !normDept || u.department_id === normDept)
+      .filter((u) => filters?.is_active === undefined || u.is_active === filters.is_active)
+      .filter((u) => !term || u.email.toLowerCase().includes(term) || u.display_name.toLowerCase().includes(term))
+    const startIdx = filters?.cursor ? filtered.findIndex((u) => u.id === filters.cursor) + 1 : 0
+    const slice = filtered.slice(Math.max(0, startIdx), Math.max(0, startIdx) + limit)
+    const hasMore = Math.max(0, startIdx) + limit < filtered.length
+    return {
+      items: slice.map((u) => ({ ...u })),
+      next_cursor: hasMore && slice.length ? slice[slice.length - 1].id : null,
+    }
+  }
+
+  async listAdminRules(actor: UserSummary | null): Promise<AdminRuleVersion[]> {
+    if (this.mode === 'real') {
+      const res = await fetch(`${this.baseUrl}/admin/rules`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      return await res.json()
+    }
+    this.assertAdmin(actor)
+    return [
+      {
+        id: '50000000-0000-4000-8000-000000000001',
+        version: 'demo-v1',
+        rules: [
+          {
+            rule_id: 'R01',
+            category: 'electrical_hazard',
+            condition: { smoke_or_sparks: 'yes' },
+            severity: 'critical',
+            priority: 'p1',
+            department: 'Điện và an toàn',
+            reason: 'Dấu hiệu nguy hiểm tức thời',
+          },
+        ],
+        is_active: true,
+        created_at: new Date().toISOString(),
+      },
+    ]
+  }
+
+  async activateAdminRuleVersion(id: string, actor: UserSummary | null): Promise<AdminRuleVersion> {
+    if (this.mode === 'real') {
+      const res = await fetch(`${this.baseUrl}/admin/rules/versions/${id}/activate`, {
+        method: 'POST',
+        headers: this.authHeaders(),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      return await res.json()
+    }
+    this.assertAdmin(actor)
+    const list = await this.listAdminRules(actor)
+    const found = list.find((r) => r.id === id)
+    if (!found) {
+      throw { error: { code: 'not_found', message: formatAdminErrorMessage('not_found', 404), status: 404 } }
+    }
+    return { ...found, is_active: true }
+  }
+
+  async listAdminAuditLogs(
+    actor: UserSummary | null,
+    targetType?: string
+  ): Promise<AdminAuditLogItem[]> {
+    if (this.mode === 'real') {
+      const qs = targetType ? `?target_type=${encodeURIComponent(targetType)}&limit=50` : '?limit=50'
+      const res = await fetch(`${this.baseUrl}/admin/audit-logs${qs}`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      return await res.json()
+    }
+    this.assertAdmin(actor)
+    return []
+  }
 
   async listAdminUsers(
     actor: UserSummary | null,

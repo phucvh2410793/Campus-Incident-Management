@@ -62,9 +62,7 @@ def list_active_locations(
         stmt = stmt.where(Location.location_type == location_type)
     if parent_id is not None:
         stmt = stmt.where(Location.parent_id == parent_id)
-    return list(
-        db.scalars(stmt.order_by(Location.location_type, Location.name, Location.id)).all()
-    )
+    return list(db.scalars(stmt.order_by(Location.location_type, Location.name, Location.id)).all())
 
 
 def get_active_location_by_id(db: Session, location_id: UUID) -> Location | None:
