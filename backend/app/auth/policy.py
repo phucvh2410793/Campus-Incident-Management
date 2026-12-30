@@ -133,9 +133,7 @@ class DraftPolicy:
             return False
         return principal.user_id == str(owner_id)
 
-    def evaluate(
-        self, principal: Principal, owner_id: UUID | str, action: str
-    ) -> AccessDecision:
+    def evaluate(self, principal: Principal, owner_id: UUID | str, action: str) -> AccessDecision:
         if not self.can_view(principal, owner_id):
             return AccessDecision(False, "not_found", 404)
         if action in {"view", "edit", "submit", "delete"}:

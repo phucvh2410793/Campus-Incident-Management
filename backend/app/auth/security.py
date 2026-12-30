@@ -4,6 +4,8 @@ import secrets
 from pwdlib import PasswordHash
 
 password_hash = PasswordHash.recommended()
+# Precomputed Argon2 hash used to equalize login response time when an email does not exist.
+DUMMY_PASSWORD_HASH = password_hash.hash("cim-constant-time-dummy-password-guard")
 
 
 def hash_password(password: str) -> str:

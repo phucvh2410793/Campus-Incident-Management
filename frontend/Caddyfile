@@ -5,12 +5,17 @@ http://127.0.0.1:8080 {
 {$CIM_PUBLIC_HOST} {
 	encode zstd gzip
 	header {
-		Strict-Transport-Security "max-age=31536000"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy same-origin
+		Permissions-Policy "geolocation=(), microphone=(), camera=(self), payment=()"
+		Content-Security-Policy "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 	}
 	handle /api/v1/* {
+		request_body {
+			max_size 15MB
+		}
 		header Cache-Control no-store
 		reverse_proxy backend:8000
 	}

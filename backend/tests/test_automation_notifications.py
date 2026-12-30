@@ -372,11 +372,13 @@ def test_dispatch_notification_endpoint_api(client: TestClient, db_session: Sess
 
 
 def test_notification_workflow_dispatches_without_preclaim():
-    """The n8n path must let dispatch own the claim, or it would always skip sending."""
+    """The n8n path must verify HMAC signatures and let dispatch own the claim."""
     path = Path(__file__).parents[2] / "workflows" / "notification-processor.json"
     workflow = json.loads(path.read_text(encoding="utf-8"))
-    links = workflow["connections"]["Webhook Notification Receiver"]["main"][0]
-    assert [link["node"] for link in links] == ["Dispatch Safe Email"]
+    receiver_links = workflow["connections"]["Webhook Notification Receiver"]["main"][0]
+    assert [link["node"] for link in receiver_links] == ["Verify Signature"]
+    valid_links = workflow["connections"]["Signature Valid?"]["main"][0]
+    assert [link["node"] for link in valid_links] == ["Dispatch Safe Email"]
     assert all(node["name"] != "Claim Notification Task" for node in workflow["nodes"])
 
 

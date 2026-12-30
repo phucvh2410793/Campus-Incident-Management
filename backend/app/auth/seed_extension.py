@@ -170,8 +170,7 @@ def seed_catalog(session: Session) -> tuple[int, int]:
 
     for cat_id, code, name, description, dept_id, sort_order in DEFAULT_CATEGORIES:
         if session.get(IncidentCategory, cat_id) is None and (
-            session.scalar(select(IncidentCategory.id).where(IncidentCategory.code == code))
-            is None
+            session.scalar(select(IncidentCategory.id).where(IncidentCategory.code == code)) is None
         ):
             dept = session.get(Department, dept_id) if dept_id else None
             session.add(

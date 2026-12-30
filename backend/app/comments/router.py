@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_db
 from app.auth.policy import Principal, get_principal
+from app.auth.rate_limit import comment_write_limiter
 from app.comments.contracts import CommentRequest
 from app.comments.service import CommentService
 from app.workflow.contracts import WorkflowViolation
@@ -108,6 +109,11 @@ def create_comment(
     principal: Annotated[Principal, Depends(get_principal)],
     db: Annotated[Session, Depends(get_db)],
 ):
+    retry_after = comment_write_limiter.consume(principal.user_id)
+    if retry_after is not None:
+        resp = error_response(request, 429, "rate_limited")
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
     try:
         result = CommentService(db).create(
             principal,

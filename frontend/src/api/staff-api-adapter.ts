@@ -99,6 +99,17 @@ export interface PaginatedResult<T> {
   prev_cursor: string | null
 }
 
+export interface DashboardSummary {
+  total: number
+  active: number
+  unacknowledged: number
+  awaiting_information: number
+  overdue: number
+  in_progress: number
+  resolved_or_closed: number
+  urgent_items: IncidentResponse[]
+}
+
 export interface TransitionInput {
   expected_version: number
   target_status: Status
@@ -307,7 +318,9 @@ class StaffApiAdapter {
       const data = await res.json()
       const items: IncidentResponse[] = (data.items || []).map((summary: Record<string, unknown>) => ({
         ...summary,
-        department_name: departmentName(summary.department_id as string | null),
+        department_name:
+          (typeof summary.department_name === 'string' && summary.department_name) ||
+          departmentName(summary.department_id as string | null),
       }))
 
       return {
@@ -363,6 +376,62 @@ class StaffApiAdapter {
   }
 
   /**
+   * 1b. TỔNG QUAN DASHBOARD (GET /api/v1/incidents/dashboard/summary)
+   * Tránh kéo toàn bộ bảng incidents về trình duyệt.
+   */
+  async getDashboardSummary(actor: UserSummary): Promise<DashboardSummary> {
+    if (this.mode === 'real') {
+      const res = await fetch(`${this.baseUrl}/incidents/dashboard/summary`, {
+        method: 'GET',
+        headers: this.authHeaders(),
+      })
+      if (!res.ok) await this.handleFetchError(res)
+      const data = await res.json()
+      return {
+        total: Number(data.total || 0),
+        active: Number(data.active || 0),
+        unacknowledged: Number(data.unacknowledged || 0),
+        awaiting_information: Number(data.awaiting_information || 0),
+        overdue: Number(data.overdue || 0),
+        in_progress: Number(data.in_progress || 0),
+        resolved_or_closed: Number(data.resolved_or_closed || 0),
+        urgent_items: (data.urgent_items || []).map((summary: Record<string, unknown>) => ({
+          ...summary,
+          department_name:
+            (typeof summary.department_name === 'string' && summary.department_name) ||
+            departmentName(summary.department_id as string | null),
+        })),
+      }
+    }
+
+    const [items, awaiting] = await Promise.all([
+      this.getAllStaffIncidents(actor),
+      this.getAllStaffIncidents(actor, { queue: 'awaiting_information' }),
+    ])
+    const active = items.filter((item) => !['resolved', 'closed'].includes(item.status))
+    const unacknowledged = active.filter((item) => !item.acknowledged_at)
+    const overdueItems = active.filter((item) => mockN7StaffRoleApi.getSlaStatus(item).state === 'overdue')
+    const urgent = active.filter(
+      (item) =>
+        item.priority === 'p1' ||
+        item.triage_required ||
+        mockN7StaffRoleApi.getSlaStatus(item).state === 'overdue'
+    )
+    const inProgress = items.filter((item) => item.status === 'in_progress')
+    const done = items.filter((item) => ['resolved', 'closed'].includes(item.status))
+    return {
+      total: items.length,
+      active: active.length,
+      unacknowledged: unacknowledged.length,
+      awaiting_information: awaiting.length,
+      overdue: overdueItems.length,
+      in_progress: inProgress.length,
+      resolved_or_closed: done.length,
+      urgent_items: urgent.slice(0, 6),
+    }
+  }
+
+  /**
    * 2. LẤY CHI TIẾT SỰ CỐ (GET /api/v1/incidents/:id)
    */
   async getIncidentDetail(id: string, actor: UserSummary): Promise<IncidentResponse> {
@@ -375,7 +444,8 @@ class StaffApiAdapter {
       const data = await res.json()
       return {
         ...data,
-        department_name: departmentName(data.department_id),
+        department_name: data.department_name || departmentName(data.department_id),
+        assigned_handler_name: data.assigned_handler_name || undefined,
       }
     }
 
@@ -398,7 +468,9 @@ class StaffApiAdapter {
         body: JSON.stringify({
           department_id: realDepartmentId(input.department_id),
           priority: input.priority,
-          severity: input.priority === 'p1' ? 'high' : input.priority === 'p2' ? 'medium' : 'low',
+          severity:
+            input.severity ||
+            (input.priority === 'p1' ? 'high' : input.priority === 'p2' ? 'medium' : 'low'),
           reason: input.reason,
           expected_version: input.expected_version,
         }),
@@ -408,7 +480,7 @@ class StaffApiAdapter {
       const updated: IncidentResponse = data.incident || data
       return {
         ...updated,
-        department_name: DEPARTMENTS[input.department_id]?.name || input.department_id,
+        department_name: updated.department_name || DEPARTMENTS[input.department_id]?.name || input.department_id,
       }
     }
 

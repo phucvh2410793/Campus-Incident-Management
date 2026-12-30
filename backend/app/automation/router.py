@@ -24,6 +24,7 @@ from app.automation.notifications import (
     build_supplemented_notification,
     dispatch_notification_task,
     resolve_activity_notification_emails,
+    resolve_lifecycle_notification_emails,
 )
 from app.automation.publisher import get_event_publisher
 from app.automation.repository import NotificationRepository, OutboxRepository
@@ -610,6 +611,16 @@ def evaluate_internal_event(
                 )
                 record.evaluation_result = response.model_dump(mode="json")
                 InboxService(db).materialize_outbox_event(record)
+                if sa.inspect(db.bind).has_table("notifications"):
+                    lifecycle_emails = resolve_lifecycle_notification_emails(
+                        db,
+                        event_type=record.event_type,
+                        incident=incident,
+                        occurred_at=record.occurred_at,
+                        frontend_base_url=os.getenv("CIM_PUBLIC_ORIGIN", "http://localhost:5173"),
+                    )
+                    for email in lifecycle_emails:
+                        dispatch_notification_task(db, event_id, email)
                 db.commit()
                 return response
         except HTTPException:

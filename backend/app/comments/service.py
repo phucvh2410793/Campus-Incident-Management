@@ -75,19 +75,34 @@ class CommentService:
                 )
             )
             self.session.flush()
-            from app.automation.inbox import InboxService
-            from app.automation.schemas import EventType
+            import sqlalchemy as sa
 
+            from app.automation.inbox import InboxService
+            from app.automation.repository import OutboxRepository
+            from app.automation.schemas import EventEnvelope, EventType
+
+            metadata = {
+                "visibility": prepared.visibility,
+                "author_role": principal.role,
+                "actor_id": principal.user_id,
+            }
+            if sa.inspect(self.session.connection()).has_table("outbox_events"):
+                outbox_record = OutboxRepository(self.session).save_event(
+                    EventEnvelope(
+                        event_id=prepared.id,
+                        event_type=EventType.INCIDENT_COMMENTED,
+                        incident_id=incident.id,
+                        request_id=request_id,
+                        occurred_at=prepared.created_at,
+                    )
+                )
+                outbox_record.payload = {**(outbox_record.payload or {}), **metadata}
             InboxService(self.session).materialize_for_incident(
                 event_id=prepared.id,
                 event_type=EventType.INCIDENT_COMMENTED,
                 incident=incident,
                 occurred_at=prepared.created_at,
-                metadata={
-                    "visibility": prepared.visibility,
-                    "author_role": principal.role,
-                    "actor_id": principal.user_id,
-                },
+                metadata=metadata,
             )
             response = serialize_comment(principal, incident, prepared)
             response["incident_version"] = request.expected_version + 1

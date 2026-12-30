@@ -56,19 +56,19 @@ def test_backup_and_restore_on_clean_database_allows_all_roles_to_login(
 ):
     source_url = os.environ["TEST_DATABASE_URL"]
 
-    # 1. Commit seed dataset to source PostgreSQL database so external pg_dump can read it
-    with test_engine.connect() as conn:
-        with Session(bind=conn) as sess:
-            source_dataset = seed_large_dataset(sess, DEFAULT_LARGE_PASSWORD)
-            create_scoped_incidents_for_matrix(sess, source_dataset)
-            sess.commit()
-        conn.commit()
-
     # 2. Perform backup dump to a temporary file
     with tempfile.NamedTemporaryFile(suffix=".sql", delete=False) as tmp_file:
         dump_path = Path(tmp_file.name)
 
     try:
+        # 1. Commit seed dataset to source PostgreSQL database so external pg_dump can read it
+        with test_engine.connect() as conn:
+            with Session(bind=conn) as sess:
+                source_dataset = seed_large_dataset(sess, DEFAULT_LARGE_PASSWORD)
+                create_scoped_incidents_for_matrix(sess, source_dataset)
+                sess.commit()
+            conn.commit()
+
         backup_database(db_url=source_url, out_path=str(dump_path))
 
         assert dump_path.exists()
@@ -148,7 +148,7 @@ def test_backup_and_restore_on_clean_database_allows_all_roles_to_login(
                 sess.execute(
                     text(
                         """
-                    TRUNCATE TABLE incident_supplements, incident_attachments,
+                    TRUNCATE TABLE outbox_events, incident_supplements, incident_attachments,
                     comments, assignments,
                     audit_logs, rule_evaluations, escalations, incidents,
                     idempotency_records, user_sessions, users, departments CASCADE

@@ -21,7 +21,7 @@ export async function fetchAttachmentContent(
         : 'Không thể tải nội dung tệp. Vui lòng thử lại.')
   }
   const blob = await response.blob()
-  if (!['image/jpeg', 'image/png', 'application/pdf'].includes(blob.type)) {
+  if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(blob.type)) {
     throw new Error('Định dạng tệp không được hỗ trợ để xem trước.')
   }
   return blob

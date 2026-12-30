@@ -6,7 +6,17 @@ Ensures:
 - Only hashes (Argon2 for passwords, SHA-256 for tokens) reside in the database.
 """
 
+import json
+import logging
+import time
 from typing import Any
+from uuid import uuid4
+
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import Response
+
+logger = logging.getLogger("cim.http")
 
 SENSITIVE_FIELD_NAMES = {
     "password",
@@ -68,3 +78,47 @@ def contains_plaintext_token_or_secret(data: Any, known_secrets: set[str]) -> bo
         if secret and secret in serialized:
             return True
     return False
+
+
+class SecurityAuditLoggingMiddleware(BaseHTTPMiddleware):
+    """Emit structured JSON access logs while redacting sensitive headers."""
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        start = time.monotonic()
+        request_id = request.headers.get("X-Request-ID") or str(uuid4())
+        try:
+            response = await call_next(request)
+        except Exception:
+            duration_ms = round((time.monotonic() - start) * 1000, 2)
+            logger.exception(
+                json.dumps(
+                    {
+                        "event": "http_request_error",
+                        "request_id": request_id,
+                        "method": request.method,
+                        "path": request.url.path,
+                        "client_ip": request.client.host if request.client else "unknown",
+                        "duration_ms": duration_ms,
+                        "headers": redact_sensitive_headers(dict(request.headers)),
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            raise
+        duration_ms = round((time.monotonic() - start) * 1000, 2)
+        resolved_request_id = response.headers.get("X-Request-ID", request_id)
+        logger.info(
+            json.dumps(
+                {
+                    "event": "http_request",
+                    "request_id": resolved_request_id,
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status_code": response.status_code,
+                    "client_ip": request.client.host if request.client else "unknown",
+                    "duration_ms": duration_ms,
+                },
+                ensure_ascii=False,
+            )
+        )
+        return response

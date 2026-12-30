@@ -153,7 +153,7 @@ def evaluate_rule_version(category, answers, rule_version):
         severity=None,
         priority=None,
         department=MANUAL_QUEUE,
-        reason="No matching rule found. Manual triage is required.",
+        reason="Thiếu dữ liệu hoặc không khớp quy tắc; cần phân loại thủ công",
         triage_required=True,
         safety_flags=(),
     )

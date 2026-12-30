@@ -18,6 +18,7 @@ from app.automation.security import DEFAULT_WEBHOOK_SECRET
 from app.automation.service_auth import DEFAULT_DEMO_SERVICE_TOKEN
 from app.comments.router import router as comments_router
 from app.core.config import get_settings
+from app.core.logging_security import SecurityAuditLoggingMiddleware
 from app.db import engine
 from app.evidence.router import router as evidence_router
 from app.incidents.experience import router as reporter_experience_router
@@ -105,6 +106,8 @@ app.include_router(reporter_experience_router)
 app.include_router(comments_router)
 app.include_router(incident_updates_router)
 app.include_router(evidence_router)
+
+app.add_middleware(SecurityAuditLoggingMiddleware)
 
 app.add_middleware(
     CORSMiddleware,

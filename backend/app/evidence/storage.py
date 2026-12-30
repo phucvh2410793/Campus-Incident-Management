@@ -1,4 +1,4 @@
-"""Private evidence storage and content checks."""
+"""Private evidence storage, content checks, and JPEG EXIF metadata stripping."""
 
 import os
 import re
@@ -18,11 +18,71 @@ def detect_content_type(data: bytes) -> str | None:
         and PDF_ACTIVE_CONTENT.search(data) is None
     ):
         return "application/pdf"
-    if data.startswith(b"\x89PNG\r\n\x1a\n") and b"IEND" in data[-32:]:
+    if data.startswith(b"\x89PNG\r\n\x1a\n") and b"IEND" in data[-64:]:
         return "image/png"
-    if data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9"):
+    # Accept standard JPEGs including smartphone photos that carry trailing bytes after EOI.
+    if data.startswith(b"\xff\xd8\xff") and b"\xff\xd9" in data[2:]:
         return "image/jpeg"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
     return None
+
+
+def strip_jpeg_metadata(data: bytes) -> bytes:
+    """Remove EXIF/XMP/IPTC/GPS (APP1-APP15) and COM segments from JPEG bytes.
+
+    Preserves SOI, APP0 (JFIF), quantization/Huffman tables, SOF, SOS scan data,
+    and EOI. If the stream is malformed, falls back to the original validated bytes.
+    """
+    if not data.startswith(b"\xff\xd8"):
+        return data
+    out = bytearray(b"\xff\xd8")
+    i = 2
+    n = len(data)
+    while i < n:
+        if data[i] != 0xFF:
+            return data
+        while i < n and data[i] == 0xFF:
+            i += 1
+        if i >= n:
+            return data
+        marker = data[i]
+        i += 1
+        # Standalone markers (TEM, RST0-RST7, SOI)
+        if marker == 0x01 or 0xD0 <= marker <= 0xD8:
+            out.extend((0xFF, marker))
+            continue
+        if marker == 0xD9:  # EOI
+            out.extend((0xFF, marker))
+            return bytes(out)
+        if marker == 0xDA:  # Start of Scan: copy compressed entropy stream through EOI
+            out.extend((0xFF, marker))
+            if i + 2 > n:
+                return data
+            eoi = data.rfind(b"\xff\xd9")
+            if eoi == -1 or eoi < i:
+                return data
+            out.extend(data[i : eoi + 2])
+            return bytes(out)
+        if i + 2 > n:
+            return data
+        seg_len = int.from_bytes(data[i : i + 2], "big")
+        if seg_len < 2 or i + seg_len > n:
+            return data
+        # Strip APP1..APP15 (0xE1..0xEF, includes EXIF/GPS/XMP/ICC) and COM (0xFE)
+        if (0xE1 <= marker <= 0xEF) or marker == 0xFE:
+            i += seg_len
+            continue
+        out.extend((0xFF, marker))
+        out.extend(data[i : i + seg_len])
+        i += seg_len
+    return bytes(out)
+
+
+def sanitize_evidence_bytes(content_type: str, data: bytes) -> bytes:
+    if content_type == "image/jpeg":
+        return strip_jpeg_metadata(data)
+    return data
 
 
 def safe_filename(value: str) -> str:

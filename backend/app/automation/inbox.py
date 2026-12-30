@@ -546,16 +546,14 @@ def resolve_inbox_targets(
             if ev_type == EventType.INFORMATION_REPLIED
             else InboxNotificationKind.RESOLUTION_FEEDBACK
         )
-        for recipient in ([handler] if handler is not None else managers):
+        for recipient in [handler] if handler is not None else managers:
             candidates.append((recipient, kind, recipient.role))
 
     elif ev_type == EventType.LOCATION_CORRECTED:
         if reporter is not None:
             candidates.append((reporter, InboxNotificationKind.LOCATION_CORRECTED, "reporter"))
-        for recipient in ([handler] if handler is not None else managers):
-            candidates.append(
-                (recipient, InboxNotificationKind.LOCATION_CORRECTED, recipient.role)
-            )
+        for recipient in [handler] if handler is not None else managers:
+            candidates.append((recipient, InboxNotificationKind.LOCATION_CORRECTED, recipient.role))
 
     # Dedupe by recipient_user_id, keeping highest-priority kind per (event_id, user)
     best_by_user: dict[uuid.UUID, tuple[User, InboxNotificationKind, str]] = {}

@@ -12,12 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_db
 from app.auth.policy import IncidentPolicy, Principal, get_principal
+from app.auth.rate_limit import attachment_upload_limiter
 from app.core.config import get_settings
 from app.evidence.models import IncidentAttachment
 from app.evidence.storage import (
     MAX_BYTES,
     detect_content_type,
     safe_filename,
+    sanitize_evidence_bytes,
     stored_path,
     write_private_file,
 )
@@ -50,6 +52,13 @@ async def upload_attachment(
     expected_version: Annotated[int, Form(ge=1)],
 ):
     request_id = _request_id(request)
+    retry_after = attachment_upload_limiter.consume(principal.user_id)
+    if retry_after is not None:
+        resp = error_response(
+            429, "rate_limited", "Quá nhiều yêu cầu tải tệp. Hãy thử lại sau.", request_id
+        )
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
     content = await file.read(MAX_BYTES + 1)
     await file.close()
     if not content or len(content) > MAX_BYTES:
@@ -57,6 +66,7 @@ async def upload_attachment(
     content_type = detect_content_type(content)
     if content_type is None or file.content_type != content_type:
         return error_response(422, "validation_error", "Invalid file content type", request_id)
+    content = sanitize_evidence_bytes(content_type, content)
     if not file.filename:
         return error_response(422, "validation_error", "Filename is required", request_id)
 

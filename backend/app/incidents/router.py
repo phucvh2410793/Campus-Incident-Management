@@ -17,11 +17,14 @@ from starlette.concurrency import run_in_threadpool
 from app.admin.catalog import list_active_categories, list_active_locations
 from app.auth.dependencies import get_db
 from app.auth.policy import IncidentPolicy, Principal, get_principal, require_permission
+from app.auth.rate_limit import incident_create_limiter
+from app.incidents.experience_models import InformationRequest
 from app.incidents.models import Incident
 from app.incidents.schemas import (
     LEGACY_CATEGORIES,
     CatalogEntry,
     CatalogId,
+    DashboardSummaryResponse,
     IncidentPage,
     IncidentResponse,
     IncidentSummary,
@@ -40,9 +43,11 @@ from app.incidents.service import (
     get_rule_evaluation_history,
     list_incidents,
     manual_triage,
+    overdue_condition,
     reevaluate_incident,
     visible_incidents,
 )
+from app.models import Department, User
 from app.workflow.contracts import WorkflowViolation
 
 
@@ -119,6 +124,56 @@ def error_response(status_code: int, code: str, message: str, request_id: UUID, 
     )
 
 
+def _enrich_incident_response(
+    db: Session, incident: Incident, *, include_handler: bool
+) -> IncidentResponse:
+    dept_name: str | None = None
+    if incident.department_id is not None:
+        dept = db.get(Department, incident.department_id)
+        if dept is not None:
+            dept_name = dept.name
+    handler_name: str | None = None
+    if include_handler and incident.assigned_handler_id is not None:
+        handler = db.get(User, incident.assigned_handler_id)
+        if handler is not None:
+            handler_name = handler.display_name
+    result = IncidentResponse.model_validate(incident)
+    updates: dict[str, object] = {"department_name": dept_name}
+    if include_handler:
+        updates["assigned_handler_name"] = handler_name
+    else:
+        updates["assigned_handler_id"] = None
+        updates["assigned_handler_name"] = None
+    return result.model_copy(update=updates)
+
+
+def _enrich_incident_summaries(
+    db: Session, incidents: list[Incident], now: datetime
+) -> list[IncidentSummary]:
+    dept_ids = {inc.department_id for inc in incidents if inc.department_id is not None}
+    dept_names: dict[UUID, str] = {}
+    if dept_ids:
+        dept_names = {
+            row.id: row.name
+            for row in db.scalars(select(Department).where(Department.id.in_(dept_ids))).all()
+        }
+    return [
+        IncidentSummary.model_validate(incident).model_copy(
+            update={
+                "department_name": (
+                    dept_names.get(incident.department_id) if incident.department_id else None
+                ),
+                "overdue": bool(
+                    incident.acknowledgment_deadline_at
+                    and incident.acknowledged_at is None
+                    and incident.acknowledgment_deadline_at < now
+                ),
+            }
+        )
+        for incident in incidents
+    ]
+
+
 @router.post(
     "",
     response_model=IncidentResponse,
@@ -152,6 +207,13 @@ async def post_incident(
     db: Annotated[Session, Depends(get_db)],
 ):
     request_id = _request_id(request)
+    retry_after = incident_create_limiter.consume(principal.user_id)
+    if retry_after is not None:
+        resp = error_response(
+            429, "rate_limited", "Quá nhiều yêu cầu gửi báo cáo. Hãy thử lại sau.", request_id
+        )
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
     key_text = request.headers.get("Idempotency-Key")
     if not key_text:
         return error_response(
@@ -198,7 +260,8 @@ async def post_incident(
     response.status_code = 201 if created else 200
     response.headers["X-Request-ID"] = str(request_id)
     response.headers["Location"] = f"/api/v1/incidents/{incident.id}"
-    return IncidentResponse.model_validate(incident)
+    staff_scope = IncidentPolicy().can_operate(principal, incident)
+    return _enrich_incident_response(db, incident, include_handler=staff_scope)
 
 
 @router.get("", response_model=IncidentPage)
@@ -261,19 +324,69 @@ def get_incidents(
     except ValueError:
         return error_response(422, "validation_error", "Invalid cursor", _request_id(request))
     response.headers["X-Request-ID"] = str(_request_id(request))
-    items = [
-        IncidentSummary.model_validate(incident).model_copy(
-            update={
-                "overdue": bool(
-                    incident.acknowledgment_deadline_at
-                    and incident.acknowledged_at is None
-                    and incident.acknowledgment_deadline_at < now
-                )
-            }
-        )
-        for incident in incidents
-    ]
+    items = _enrich_incident_summaries(db, incidents, now)
     return IncidentPage(items=items, next_cursor=next_cursor)
+
+
+@router.get("/dashboard/summary", response_model=DashboardSummaryResponse)
+def staff_dashboard_summary(
+    request: Request,
+    response: Response,
+    principal: Annotated[Principal, Depends(get_principal)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DashboardSummaryResponse:
+    """Server-side aggregated KPIs and top urgent incidents for staff dashboards."""
+    now = datetime.now(UTC)
+    scope = visible_incidents(principal)
+    active_cond = Incident.status.not_in(("resolved", "closed"))
+    overdue_cond = overdue_condition(now)
+    awaiting_exists = (
+        select(InformationRequest.id)
+        .where(
+            InformationRequest.incident_id == Incident.id,
+            InformationRequest.replied_at.is_(None),
+        )
+        .exists()
+    )
+
+    total, active, unacknowledged, awaiting_info, overdue_count, in_progress, done_count = (
+        db.execute(
+            select(
+                func.count(Incident.id),
+                func.count(Incident.id).filter(active_cond),
+                func.count(Incident.id).filter(active_cond, Incident.acknowledged_at.is_(None)),
+                func.count(Incident.id).filter(active_cond, awaiting_exists),
+                func.count(Incident.id).filter(active_cond, overdue_cond),
+                func.count(Incident.id).filter(Incident.status == "in_progress"),
+                func.count(Incident.id).filter(Incident.status.in_(("resolved", "closed"))),
+            ).where(scope)
+        ).one()
+    )
+
+    urgent_rows = list(
+        db.scalars(
+            select(Incident)
+            .where(
+                scope,
+                active_cond,
+                (Incident.priority == "p1") | Incident.triage_required.is_(True) | overdue_cond,
+            )
+            .order_by(Incident.reported_at.desc(), Incident.id.desc())
+            .limit(6)
+        ).all()
+    )
+
+    response.headers["X-Request-ID"] = str(_request_id(request))
+    return DashboardSummaryResponse(
+        total=int(total or 0),
+        active=int(active or 0),
+        unacknowledged=int(unacknowledged or 0),
+        awaiting_information=int(awaiting_info or 0),
+        overdue=int(overdue_count or 0),
+        in_progress=int(in_progress or 0),
+        resolved_or_closed=int(done_count or 0),
+        urgent_items=_enrich_incident_summaries(db, urgent_rows, now),
+    )
 
 
 @router.get("/catalog", response_model=ReportCatalog)
@@ -321,9 +434,8 @@ def get_incident(
     if incident is None:
         return error_response(404, "not_found", "Incident not found", _request_id(request))
     response.headers["X-Request-ID"] = str(_request_id(request))
-    result = IncidentResponse.model_validate(incident)
     staff_scope = IncidentPolicy().can_operate(principal, incident)
-    return result if staff_scope else result.model_copy(update={"assigned_handler_id": None})
+    return _enrich_incident_response(db, incident, include_handler=staff_scope)
 
 
 @router.get(
@@ -358,7 +470,7 @@ def triage_incident(
             request_id,
         )
         db.commit()
-        return IncidentResponse.model_validate(incident)
+        return _enrich_incident_response(db, incident, include_handler=True)
     except Exception:
         db.rollback()
         raise
@@ -384,7 +496,7 @@ def reevaluate_incident_route(
             request_id,
         )
         db.commit()
-        return IncidentResponse.model_validate(incident)
+        return _enrich_incident_response(db, incident, include_handler=True)
     except Exception:
         db.rollback()
         raise

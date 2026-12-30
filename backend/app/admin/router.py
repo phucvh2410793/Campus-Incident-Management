@@ -36,7 +36,9 @@ from app.auth.dependencies import get_db, lock_user, revoke_user_sessions
 from app.auth.errors import auth_request_id
 from app.auth.policy import require_roles
 from app.auth.security import hash_password
+from app.auth.seed_demo import DEMO_DEPARTMENTS
 from app.models import Department, User
+from app.rules.engine import MANUAL_QUEUE
 from app.rules.models import RuleVersion
 
 
@@ -78,6 +80,8 @@ class AdminRoute(APIRoute):
 
         return handle
 
+
+MANUAL_QUEUE_ID = next(key for key, name in DEMO_DEPARTMENTS if name == MANUAL_QUEUE)
 
 router = APIRouter(prefix="/api/v1/admin", tags=["administration"], route_class=AdminRoute)
 Administrator = Annotated[User, Depends(require_roles("administrator"))]
@@ -131,7 +135,10 @@ def commit_or_conflict(db: Session, request: Request):
 def department_problem(db: Session, role: str, department_id: UUID | None) -> bool:
     if role in {"handler", "department_manager"} and department_id is None:
         return True
-    return department_id is not None and db.get(Department, department_id) is None
+    if department_id is None:
+        return False
+    department = db.get(Department, department_id)
+    return department is None or not department.is_active
 
 
 @router.get("/users", response_model=UserPage)
@@ -298,6 +305,10 @@ def update_department(
             return admin_error(request, 409, "department_conflict")
         department.name = payload.name
     if "is_active" in payload.model_fields_set and payload.is_active is not None:
+        if not payload.is_active and (
+            department.id == MANUAL_QUEUE_ID or before["name"] == MANUAL_QUEUE
+        ):
+            return admin_error(request, 409, "department_required_for_triage")
         department.is_active = payload.is_active
 
     after = {
@@ -343,13 +354,11 @@ def list_categories(
 
 
 @router.post("/categories", response_model=CategorySummary, status_code=201)
-def create_category(
-    payload: CategoryCreate, request: Request, actor: Administrator, db: Database
-):
-    if payload.default_department_id is not None and db.get(
-        Department, payload.default_department_id
-    ) is None:
-        return admin_error(request, 422, "invalid_department")
+def create_category(payload: CategoryCreate, request: Request, actor: Administrator, db: Database):
+    if payload.default_department_id is not None:
+        default_dept = db.get(Department, payload.default_department_id)
+        if default_dept is None or not default_dept.is_active:
+            return admin_error(request, 422, "invalid_department")
 
     conflict = db.scalar(
         select(IncidentCategory.id).where(
@@ -408,9 +417,10 @@ def update_category(
     if (
         "default_department_id" in payload.model_fields_set
         and payload.default_department_id is not None
-        and db.get(Department, payload.default_department_id) is None
     ):
-        return admin_error(request, 422, "invalid_department")
+        default_dept = db.get(Department, payload.default_department_id)
+        if default_dept is None or not default_dept.is_active:
+            return admin_error(request, 422, "invalid_department")
 
     before = category_snapshot(category)
     if "name" in payload.model_fields_set and payload.name is not None:
@@ -434,9 +444,7 @@ def update_category(
 
     after = category_snapshot(category)
     if before != after:
-        record_audit(
-            db, request, actor, "category.updated", "category", category.id, before, after
-        )
+        record_audit(db, request, actor, "category.updated", "category", category.id, before, after)
     error = commit_or_conflict(db, request)
     return error or CategorySummary.model_validate(category)
 
@@ -491,9 +499,7 @@ def list_locations(
 
 
 @router.post("/locations", response_model=LocationSummary, status_code=201)
-def create_location(
-    payload: LocationCreate, request: Request, actor: Administrator, db: Database
-):
+def create_location(payload: LocationCreate, request: Request, actor: Administrator, db: Database):
     if invalid_location_parent(db, payload.location_type, payload.parent_id):
         return admin_error(request, 422, "invalid_parent_location")
 
@@ -556,9 +562,7 @@ def update_location(
 
     after = location_snapshot(location)
     if before != after:
-        record_audit(
-            db, request, actor, "location.updated", "location", location.id, before, after
-        )
+        record_audit(db, request, actor, "location.updated", "location", location.id, before, after)
     error = commit_or_conflict(db, request)
     return error or LocationSummary.model_validate(location)
 
@@ -595,13 +599,22 @@ def create_rule_version(
 ):
     if db.scalar(select(RuleVersion.id).where(RuleVersion.version == payload.version)):
         return admin_error(request, 409, "version_conflict")
-    departments = {name.casefold() for name in db.scalars(select(Department.name)).all()}
+    departments = {
+        department.name.casefold(): department.id
+        for department in db.scalars(select(Department).where(Department.is_active.is_(True)))
+    }
     if any(rule.department.casefold() not in departments for rule in payload.rules):
         return admin_error(request, 422, "invalid_department")
-    # New definitions are stored for review. N3's current evaluator is still code-based.
+    # Stored definitions are evaluated dynamically once activated.
     version = RuleVersion(
         version=payload.version,
-        rules=[rule.model_dump(mode="json", exclude_defaults=True) for rule in payload.rules],
+        rules=[
+            {
+                **rule.model_dump(mode="json", exclude_defaults=True),
+                "department_id": str(departments[rule.department.casefold()]),
+            }
+            for rule in payload.rules
+        ],
         is_active=False,
     )
     db.add(version)

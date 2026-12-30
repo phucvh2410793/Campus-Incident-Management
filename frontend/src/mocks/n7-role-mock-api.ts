@@ -75,6 +75,7 @@ export interface TriageInput {
   expected_version: number
   department_id: string
   priority: Priority
+  severity?: 'low' | 'medium' | 'high' | 'critical'
   reason: string
 }
 

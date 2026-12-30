@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_db
 from app.auth.policy import IncidentPolicy, Principal, get_principal
+from app.auth.rate_limit import comment_write_limiter
 from app.comments.models import Comment
 from app.incidents.models import Incident
 from app.incidents.router import IncidentRoute, _request_id, error_response
@@ -76,6 +77,13 @@ def add_supplement(
     db: Annotated[Session, Depends(get_db)],
 ):
     request_id = _request_id(request)
+    retry_after = comment_write_limiter.consume(principal.user_id)
+    if retry_after is not None:
+        resp = error_response(
+            429, "rate_limited", "Quá nhiều yêu cầu bổ sung thông tin. Hãy thử lại sau.", request_id
+        )
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
     try:
         with db.begin_nested():
             incident = _visible_incident(db, principal, incident_id)
@@ -117,15 +125,30 @@ def add_supplement(
                 )
             )
             db.flush()
-            from app.automation.inbox import InboxService
-            from app.automation.schemas import EventType
+            import sqlalchemy as sa
 
+            from app.automation.inbox import InboxService
+            from app.automation.repository import OutboxRepository
+            from app.automation.schemas import EventEnvelope, EventType
+
+            metadata = {"actor_id": principal.user_id}
+            if sa.inspect(db.connection()).has_table("outbox_events"):
+                outbox_record = OutboxRepository(db).save_event(
+                    EventEnvelope(
+                        event_id=supplement.id,
+                        event_type=EventType.INCIDENT_SUPPLEMENTED,
+                        incident_id=incident.id,
+                        request_id=request_id,
+                        occurred_at=supplement.created_at,
+                    )
+                )
+                outbox_record.payload = {**(outbox_record.payload or {}), **metadata}
             InboxService(db).materialize_for_incident(
                 event_id=supplement.id,
                 event_type=EventType.INCIDENT_SUPPLEMENTED,
                 incident=incident,
                 occurred_at=supplement.created_at,
-                metadata={"actor_id": principal.user_id},
+                metadata=metadata,
             )
         db.commit()
     except Exception:
@@ -165,15 +188,21 @@ def get_history(
         if model in {StatusHistory, Comment} and not staff:
             query = query.where(model.visibility == "public")
         if model is AuditLog:
+            public_audit_actions = (
+                "information_requested",
+                "information_replied",
+                "resolution_confirmed",
+                "resolution_disagreed",
+                "location_corrected",
+            )
+            staff_audit_actions = (
+                *public_audit_actions,
+                "incident.manual_triage",
+                "incident.priority_changed",
+                "incident.disposition",
+            )
             query = query.where(
-                AuditLog.action.in_(
-                    (
-                        "information_requested",
-                        "information_replied",
-                        "resolution_confirmed",
-                        "resolution_disagreed",
-                    )
-                )
+                AuditLog.action.in_(staff_audit_actions if staff else public_audit_actions)
             )
         if boundary is not None:
             query = query.where(
@@ -207,8 +236,27 @@ def get_history(
                 {"body": escape(record.body, quote=True)},
             )
         elif isinstance(record, AuditLog):
-            action, visibility = f"incident.{record.action}", "public"
+            action = (
+                record.action
+                if record.action.startswith("incident.")
+                else f"incident.{record.action}"
+            )
+            visibility = (
+                "internal"
+                if record.action
+                in {"incident.manual_triage", "incident.priority_changed", "incident.disposition"}
+                else "public"
+            )
             details = {"version": record.after.get("version")}
+            if isinstance(record.after, dict):
+                if record.after.get("reason") and (staff or visibility == "public"):
+                    details["reason"] = record.after["reason"]
+                if record.action == "location_corrected" and record.after.get("building"):
+                    details["text"] = f"Vị trí mới: {record.after['building']}" + (
+                        f" · {record.after['location_detail']}"
+                        if record.after.get("location_detail")
+                        else ""
+                    )
         else:
             action, visibility = "incident.status_changed", record.visibility
             details = {"from_status": record.from_status, "to_status": record.to_status}

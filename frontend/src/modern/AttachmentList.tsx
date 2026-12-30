@@ -30,7 +30,10 @@ function Attachment({ incidentId, file }: { incidentId: string; file: Attachment
     }
   }, [incidentId, file.id, token, attempt])
 
-  const isImage = file.content_type === 'image/png' || file.content_type === 'image/jpeg'
+  const isImage =
+    file.content_type === 'image/png' ||
+    file.content_type === 'image/jpeg' ||
+    file.content_type === 'image/webp'
   return <div className="m-attachment">
     <div className="m-attachment-name"><FileText size={18} /><span>{file.original_name}</span></div>
     {url && isImage && <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`Mở ảnh ${file.original_name}`}>
