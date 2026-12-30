@@ -1,5 +1,7 @@
 # Campus Incident Management
 
+**Tiếng Việt** · [English](README.en.md)
+
 Campus Incident Management là dự án nhóm xây dựng nền tảng web tiếp nhận, phân công và theo dõi sự cố an toàn, an ninh trong khuôn viên trường đại học. Dự án sử dụng các quy tắc định sẵn để đánh giá mức độ nghiêm trọng, xác định độ ưu tiên và chuyển sự cố đến bộ phận phụ trách; n8n điều phối các workflow thông báo và theo dõi thời hạn phản hồi.
 
 Tên đề tài trong proposal: **Campus Incident Management**. Chuyên ngành: **Cyber Security**, University of Science and Technology of Hanoi (USTH).
