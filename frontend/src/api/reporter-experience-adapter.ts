@@ -106,8 +106,8 @@ const makeInitialFeedback = (): Record<string, ReporterFeedbackState> => ({
       updated_at: null,
     },
   },
-  '65e81233-34d3-4955-9e5c-f7446fd42397': {
-    incident_id: '65e81233-34d3-4955-9e5c-f7446fd42397',
+  '1fa78433-34d3-4955-9e5c-f7446fd42397': {
+    incident_id: '1fa78433-34d3-4955-9e5c-f7446fd42397',
     info_requests: [],
     resolution_confirmation: {
       status: 'pending',
@@ -138,11 +138,11 @@ const makeInitialInbox = (): InboxNotificationItem[] => [
     event_id: '91000000-0000-4000-8000-000000000002',
     event_type: 'incident.status_changed',
     kind: 'resolution_ready',
-    incident_id: '65e81233-34d3-4955-9e5c-f7446fd42397',
+    incident_id: '1fa78433-34d3-4955-9e5c-f7446fd42397',
     recipient_user_id: DEFAULT_REPORTER_ID,
     title: 'Sự cố đã được xử lý · Chờ bạn xác nhận',
     summary: 'Báo cáo "Bóng đèn hành lang tầng 3 nhấp nháy" đã chuyển sang Đã giải quyết. Mời bạn xác nhận kết quả.',
-    deep_link: '/incidents/65e81233-34d3-4955-9e5c-f7446fd42397',
+    deep_link: '/incidents/1fa78433-34d3-4955-9e5c-f7446fd42397',
     is_read: false,
     read_at: null,
     occurred_at: '2026-10-14T16:30:00Z',

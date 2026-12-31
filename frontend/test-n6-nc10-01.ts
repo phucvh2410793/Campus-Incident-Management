@@ -111,7 +111,7 @@ const fbAfterReply = await demoClient.getReporterFeedback(incidentWithRequest)
 assert.equal(fbAfterReply.info_requests[0].status, 'answered')
 
 // Xác nhận / Chưa đồng ý kết quả xử lý trên sự cố đã resolved
-const resolvedIncidentId = '65e81233-34d3-4955-9e5c-f7446fd42397'
+const resolvedIncidentId = '1fa78433-34d3-4955-9e5c-f7446fd42397'
 
 // Chưa đồng ý mà lý do ngắn (<5 ký tự) phải bị chặn 422
 let shortDisagreeBlocked = false

@@ -605,7 +605,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </button>
                 )}
                 <button className="m-button primary" disabled={busy}>
-                  <Plus size={16} /> {editingCatId ? 'Lưu thay đổi' : 'Thêm danh mục'}
+                  {editingCatId ? <Save size={16} /> : <Plus size={16} />} {editingCatId ? 'Lưu thay đổi' : 'Thêm danh mục'}
                 </button>
               </div>
             </form>
@@ -683,7 +683,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </button>
                 )}
                 <button className="m-button primary" disabled={busy}>
-                  <Plus size={16} /> {editingDeptId ? 'Lưu bộ phận' : 'Thêm bộ phận'}
+                  {editingDeptId ? <Save size={16} /> : <Plus size={16} />} {editingDeptId ? 'Lưu bộ phận' : 'Thêm bộ phận'}
                 </button>
               </div>
             </form>
@@ -693,7 +693,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                 <div className="m-admin-row" key={dept.id}>
                   <div className="m-admin-row-main">
                     <strong>{dept.name}</strong>
-                    <small>ID: #{dept.id.slice(0, 8)}</small>
+                    <small>ID: #{dept.id.slice(-8)}</small>
                   </div>
                   <div className="m-admin-row-actions">
                     <span className={`m-status ${dept.is_active ? 'resolved' : 'closed'}`}>
@@ -789,7 +789,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </button>
                 )}
                 <button className="m-button primary" disabled={busy}>
-                  <Plus size={16} /> {editingLocId ? 'Lưu vị trí' : 'Thêm vị trí'}
+                  {editingLocId ? <Save size={16} /> : <Plus size={16} />} {editingLocId ? 'Lưu vị trí' : 'Thêm vị trí'}
                 </button>
               </div>
             </form>
@@ -929,7 +929,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
               </div>
             </form>
 
-            <div className="m-toolbar">
+            <div className="m-toolbar m-admin-toolbar">
               <label className="m-search">
                 <Search size={18} />
                 <input
@@ -1033,7 +1033,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
           </div>
         ) : (
           <div className="m-admin-body">
-            <div className="m-toolbar">
+            <div className="m-toolbar m-admin-toolbar">
               <select
                 aria-label="Lọc loại đối tượng kiểm toán"
                 value={auditFilter}
@@ -1050,7 +1050,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
             </div>
             <div className="m-admin-list">
               {auditLogs.length === 0 ? (
-                <p className="m-muted">Chưa có bản ghi nhật ký quản trị phù hợp.</p>
+                <p className="m-muted m-admin-empty">Chưa có bản ghi nhật ký quản trị phù hợp.</p>
               ) : (
                 auditLogs.map((log) => (
                   <div className="m-admin-row" key={log.id}>
@@ -1059,7 +1059,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                         {log.action} <code>{log.target_type}</code>
                       </strong>
                       <small>
-                        Target: #{log.target_id.slice(0, 8)} · Request: #{log.request_id.slice(0, 8)} ·{' '}
+                        Đối tượng: #{log.target_id.slice(0, 8)} · Mã yêu cầu: #{log.request_id.slice(0, 8)} ·{' '}
                         {formatDate(log.created_at)}
                       </small>
                     </div>
