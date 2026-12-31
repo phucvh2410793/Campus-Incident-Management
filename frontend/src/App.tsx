@@ -21,7 +21,7 @@ import { StaffWorkspace } from './modern/StaffWorkspace.tsx'
 import { AdminWorkspace } from './modern/AdminWorkspace.tsx'
 import { MOCK_USERS } from './mocks/mock-users.ts'
 import { HealthPage } from './modern/HealthPage.tsx'
-import { errorText } from './modern/ui-helpers.ts'
+import { displayInitials, errorText } from './modern/ui-helpers.ts'
 import './modern/modern.css'
 import './modern/modern-extra.css'
 
@@ -503,11 +503,7 @@ export default function App() {
               </span>
             )}
             <span className="m-avatar" title={session?.user.display_name}>
-              {session?.user.display_name
-                .split(' ')
-                .slice(-2)
-                .map((word) => word[0])
-                .join('') || '?'}
+              {displayInitials(session?.user.display_name)}
             </span>
           </div>
         </header>
@@ -579,7 +575,7 @@ export default function App() {
               </p>
               <form className="m-admin-form" onSubmit={submitChangePassword}>
                 <label className="m-field">
-                  Mật khẩu hiện tại <b>*</b>
+                  <span>Mật khẩu hiện tại <b>*</b></span>
                   <input
                     type="password"
                     value={currentPassword}
@@ -589,7 +585,7 @@ export default function App() {
                   />
                 </label>
                 <label className="m-field">
-                  Mật khẩu mới (tối thiểu 12 ký tự) <b>*</b>
+                  <span>Mật khẩu mới (tối thiểu 12 ký tự) <b>*</b></span>
                   <input
                     type="password"
                     value={newPassword}
@@ -600,7 +596,7 @@ export default function App() {
                   />
                 </label>
                 <label className="m-field">
-                  Nhập lại mật khẩu mới <b>*</b>
+                  <span>Nhập lại mật khẩu mới <b>*</b></span>
                   <input
                     type="password"
                     value={confirmPassword}

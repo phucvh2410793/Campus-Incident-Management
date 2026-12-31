@@ -8,6 +8,7 @@ import {
   MapPin,
   Plus,
   RefreshCw,
+  Save,
   Search,
   ShieldAlert,
   Users,
@@ -537,7 +538,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
               <h3>{editingCatId ? 'Chỉnh sửa danh mục sự cố' : 'Thêm danh mục sự cố mới'}</h3>
               <div className="m-form-grid">
                 <label className="m-field">
-                  Mã danh mục (code) <b>*</b>
+                  <span>Mã danh mục (code) <b>*</b></span>
                   <input
                     value={catCode}
                     onChange={(e) => setCatCode(e.target.value)}
@@ -547,7 +548,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   />
                 </label>
                 <label className="m-field">
-                  Tên hiển thị <b>*</b>
+                  <span>Tên hiển thị <b>*</b></span>
                   <input
                     value={catName}
                     onChange={(e) => setCatName(e.target.value)}
@@ -659,7 +660,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
               <h3>{editingDeptId ? 'Chỉnh sửa bộ phận' : 'Thêm bộ phận mới'}</h3>
               <div className="m-form-grid">
                 <label className="m-field full">
-                  Tên bộ phận <b>*</b>
+                  <span>Tên bộ phận <b>*</b></span>
                   <input
                     value={deptName}
                     onChange={(e) => setDeptName(e.target.value)}
@@ -728,7 +729,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
               <h3>{editingLocId ? 'Chỉnh sửa vị trí' : 'Thêm vị trí khuôn viên'}</h3>
               <div className="m-form-grid">
                 <label className="m-field">
-                  Mã vị trí <b>*</b>
+                  <span>Mã vị trí <b>*</b></span>
                   <input
                     value={locCode}
                     onChange={(e) => setLocCode(e.target.value)}
@@ -738,7 +739,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   />
                 </label>
                 <label className="m-field">
-                  Tên vị trí <b>*</b>
+                  <span>Tên vị trí <b>*</b></span>
                   <input
                     value={locName}
                     onChange={(e) => setLocName(e.target.value)}
@@ -841,7 +842,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
               <h3>{editingUserId ? 'Chỉnh sửa / Đặt lại mật khẩu tài khoản' : 'Tạo tài khoản mới'}</h3>
               <div className="m-form-grid">
                 <label className="m-field">
-                  Email <b>*</b>
+                  <span>Email <b>*</b></span>
                   <input
                     type="email"
                     value={userEmail}
@@ -852,7 +853,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   />
                 </label>
                 <label className="m-field">
-                  Tên hiển thị <b>*</b>
+                  <span>Tên hiển thị <b>*</b></span>
                   <input
                     value={userName}
                     onChange={(e) => setUserName(e.target.value)}
@@ -870,7 +871,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </select>
                 </label>
                 <label className="m-field">
-                  Bộ phận {(userRole === 'handler' || userRole === 'department_manager') && <b>*</b>}
+                  <span>Bộ phận {(userRole === 'handler' || userRole === 'department_manager') && <b>*</b>}</span>
                   <select
                     value={userDeptId}
                     onChange={(e) => setUserDeptId(e.target.value)}
@@ -887,10 +888,11 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </select>
                 </label>
                 <label className="m-field full">
-                  {editingUserId
-                    ? 'Đặt lại mật khẩu mới (để trống nếu giữ nguyên, tối thiểu 12 ký tự)'
-                    : 'Mật khẩu khởi tạo (tối thiểu 12 ký tự) '}
-                  {!editingUserId && <b>*</b>}
+                  <span>
+                    {editingUserId
+                      ? 'Đặt lại mật khẩu mới (để trống nếu giữ nguyên, tối thiểu 12 ký tự)'
+                      : <>Mật khẩu khởi tạo (tối thiểu 12 ký tự) <b>*</b></>}
+                  </span>
                   <input
                     type="password"
                     value={userPassword}
@@ -922,7 +924,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </button>
                 )}
                 <button className="m-button primary" disabled={busy}>
-                  <Plus size={16} /> {editingUserId ? 'Lưu tài khoản' : 'Tạo tài khoản'}
+                  {editingUserId ? <Save size={16} /> : <Plus size={16} />} {editingUserId ? 'Lưu tài khoản' : 'Tạo tài khoản'}
                 </button>
               </div>
             </form>

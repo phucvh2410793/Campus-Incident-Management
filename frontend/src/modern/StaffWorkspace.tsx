@@ -397,7 +397,7 @@ export function StaffWorkspace({
               <p>{items.length} kết quả trên trang này</p>
             </div>
           </div>
-          <div className="m-toolbar" style={{ flexWrap: 'wrap' }}>
+          <div className="m-toolbar m-staff-filters">
             <label className="m-search">
               <Search size={18} />
               <input
@@ -480,8 +480,8 @@ export function StaffWorkspace({
               <option value="">Tất cả người xử lý</option>
               {queueHandlers.map(item => <option key={item.id} value={item.id}>{item.display_name}</option>)}
             </select>
-            <label>Từ ngày (UTC) <input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => { setLoading(true); resetPage(); setDateFrom(event.target.value) }} /></label>
-            <label>Đến ngày (UTC) <input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { setLoading(true); resetPage(); setDateTo(event.target.value) }} /></label>
+            <label className="m-staff-date">Từ ngày (UTC) <input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => { setLoading(true); resetPage(); setDateFrom(event.target.value) }} /></label>
+            <label className="m-staff-date">Đến ngày (UTC) <input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { setLoading(true); resetPage(); setDateTo(event.target.value) }} /></label>
           </div>
           {items.length ? (
             <div className="m-incident-list">
@@ -1244,7 +1244,7 @@ function StaffDetail({
 
                   {action === 'resolve' && (
                     <label className="m-field">
-                      Kết quả giải quyết sự cố <b>*</b>
+                      <span>Kết quả giải quyết sự cố <b>*</b></span>
                       <textarea
                         rows={3}
                         value={resolution}
@@ -1270,7 +1270,7 @@ function StaffDetail({
                       </label>
                       {disposition === 'duplicate' && (
                         <label className="m-field">
-                          Mã sự cố gốc <b>*</b>
+                          <span>Mã sự cố gốc <b>*</b></span>
                           <input
                             value={duplicateId}
                             onChange={(event) => setDuplicateId(event.target.value)}
@@ -1284,7 +1284,7 @@ function StaffDetail({
                   {action === 'correct_location' && (
                     <>
                       <label className="m-field">
-                        Tòa nhà / khu vực mới <b>*</b>
+                        <span>Tòa nhà / khu vực mới <b>*</b></span>
                         {usesLocationCatalog ? (
                           <select value={correctLocationId} onChange={(event) => setCorrectLocationId(event.target.value)}>
                             <option value="">Chọn vị trí</option>
@@ -1309,7 +1309,7 @@ function StaffDetail({
 
                   {action !== 'resolve' && (
                     <label className="m-field">
-                      Lý do thao tác {action === 'close' ? '(tùy chọn)' : <b>*</b>}
+                      <span>Lý do thao tác {action === 'close' ? '(tùy chọn)' : <b>*</b>}</span>
                       <textarea
                         rows={3}
                         value={reason}
