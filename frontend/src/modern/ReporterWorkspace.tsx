@@ -967,7 +967,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
               <p className="m-card-intro">Cho biết chuyện gì đã xảy ra và vị trí cụ thể.</p>
               <div className="m-form-grid">
                 <label className="m-field full">
-                  Tiêu đề sự cố <b>*</b>
+                  <span>Tiêu đề sự cố <b>*</b></span>
                   <input
                     value={title}
                     onChange={(event) => setTitle(event.target.value)}
@@ -1000,7 +1000,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                 )}
                 {!general && (
                 <label className="m-field">
-                  Tòa nhà / khu vực <b>*</b>
+                  <span>Tòa nhà / khu vực <b>*</b></span>
                   <input
                     value={building}
                     onChange={(event) => setBuilding(event.target.value)}
@@ -1024,7 +1024,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                 )}
 
                 <label className="m-field full">
-                  Mô tả chi tiết <b>*</b>
+                  <span>Mô tả chi tiết <b>*</b></span>
                   <textarea
                     value={description}
                     onChange={(event) => setDescription(event.target.value)}
@@ -1731,7 +1731,7 @@ function ReporterDetail({
                         </button>
                       </div>
                       <label className="m-field">
-                        Tòa nhà / khu vực mới <b>*</b>
+                        <span>Tòa nhà / khu vực mới <b>*</b></span>
                         {detail.location_status != null ? (
                           <select value={locCode} onChange={(e) => setLocCode(e.target.value)}>
                             <option value="">Chọn địa điểm</option>
@@ -1754,7 +1754,7 @@ function ReporterDetail({
                         />
                       </label>
                       <label className="m-field">
-                        Lý do đính chính (tối thiểu 5 ký tự) <b>*</b>
+                        <span>Lý do đính chính (tối thiểu 5 ký tự) <b>*</b></span>
                         <textarea
                           rows={2}
                           value={locReason}

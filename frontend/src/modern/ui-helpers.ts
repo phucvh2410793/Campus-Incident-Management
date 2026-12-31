@@ -38,7 +38,13 @@ const HISTORY_ACTION_LABELS: Record<string, string> = {
 }
 
 export function formatHistoryAction(action: string): string {
-  return HISTORY_ACTION_LABELS[action] || action.replace(/^incident\./, '').replace(/_/g, ' ')
+  const normalized = action.replace(/^incident_/, 'incident.')
+  return HISTORY_ACTION_LABELS[normalized] || normalized.replace(/^incident\./, '').replace(/_/g, ' ')
+}
+
+export function displayInitials(name = ''): string {
+  const words = name.replace(/\([^)]*\)/g, ' ').trim().split(/\s+/).filter(Boolean)
+  return words.slice(-2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('vi-VN') || '?'
 }
 
 /** Format a local Date for `<input type="datetime-local">` max attribute without UTC offset bug. */
