@@ -57,6 +57,8 @@ import {
   errorText,
   formatDate,
   formatHistoryAction,
+  formatIncidentAnswer,
+  formatSeverity,
   statusInfo,
 } from './ui-helpers.ts'
 
@@ -266,7 +268,7 @@ export function StaffWorkspace({
               : 'Tìm, lọc theo danh mục, bộ phận, người xử lý, ngày và mở từng sự cố để xử lý.'}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <div className="m-heading-actions">
           {import.meta.env.DEV && <button
             type="button"
             className={`m-adapter-toggle ${adapterMode === 'real' ? 'real' : 'mock'}`}
@@ -293,7 +295,6 @@ export function StaffWorkspace({
         </div>
       </section>
 
-      {page === 'overview' && ['administrator', 'department_manager'].includes(user.role) && <AutomationPanel key={adapterMode} user={user} revision={revision} />}
 
       {loading ? (
         <Loading />
@@ -317,7 +318,7 @@ export function StaffWorkspace({
             <Metric
               label="Quá hạn SLA"
               value={overdueCount}
-              note="Vượt hạn tiếp nhận chưa acknowledge"
+              note="Đã quá hạn mà chưa tiếp nhận"
               icon={Clock3}
             />
             <Metric
@@ -388,6 +389,7 @@ export function StaffWorkspace({
               </div>
             </aside>
           </div>
+          {['administrator', 'department_manager'].includes(user.role) && <AutomationPanel key={adapterMode} user={user} revision={revision} />}
         </>
       ) : (
         <section className="m-section">
@@ -397,7 +399,7 @@ export function StaffWorkspace({
               <p>{items.length} kết quả trên trang này</p>
             </div>
           </div>
-          <div className="m-toolbar" style={{ flexWrap: 'wrap' }}>
+          <div className="m-toolbar m-staff-filters">
             <label className="m-search">
               <Search size={18} />
               <input
@@ -480,8 +482,8 @@ export function StaffWorkspace({
               <option value="">Tất cả người xử lý</option>
               {queueHandlers.map(item => <option key={item.id} value={item.id}>{item.display_name}</option>)}
             </select>
-            <label>Từ ngày (UTC) <input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => { setLoading(true); resetPage(); setDateFrom(event.target.value) }} /></label>
-            <label>Đến ngày (UTC) <input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { setLoading(true); resetPage(); setDateTo(event.target.value) }} /></label>
+            <label className="m-staff-date">Từ ngày (UTC) <input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => { setLoading(true); resetPage(); setDateFrom(event.target.value) }} /></label>
+            <label className="m-staff-date">Đến ngày (UTC) <input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { setLoading(true); resetPage(); setDateTo(event.target.value) }} /></label>
           </div>
           {items.length ? (
             <div className="m-incident-list">
@@ -919,7 +921,7 @@ function StaffDetail({
                   <span>Định mức SLA</span>
                   <strong>
                     {detail.triage_required
-                      ? 'Chờ review thủ công (15 phút)'
+                      ? 'Chờ phân loại thủ công (15 phút)'
                       : detail.priority === 'p1'
                       ? 'Khẩn cấp (15 phút)'
                       : detail.priority === 'p2'
@@ -948,7 +950,7 @@ function StaffDetail({
                   <strong>{formatDate(detail.acknowledgment_deadline_at)}</strong>
                 </div>
                 <div>
-                  <span>Lý do phân loại / Triage</span>
+                  <span>Lý do phân loại</span>
                   <strong>
                     {detail.rule_evaluation?.reason ||
                       (detail.triage_required
@@ -956,6 +958,8 @@ function StaffDetail({
                         : 'Phân loại theo quy tắc hệ thống')}
                   </strong>
                 </div>
+                <div><span>Mức độ nghiêm trọng</span><strong>{formatSeverity(detail.severity)}</strong></div>
+                <div><span>Thời điểm quan sát</span><strong>{formatDate(detail.observed_at)}</strong></div>
                 <div>
                   <span>Phiên bản dữ liệu</span>
                   <strong>Phiên bản #{detail.version}</strong>
@@ -984,7 +988,7 @@ function StaffDetail({
                         } as Record<string, string>
                       )[key] || key}
                     </span>
-                    <strong>{String(value ?? '—')}</strong>
+                    <strong>{formatIncidentAnswer(value)}</strong>
                   </div>
                 ))}
               </div>
@@ -1075,7 +1079,7 @@ function StaffDetail({
               </p>
 
               {feedback?.info_requests.map(request => (
-                <div className="m-timeline" key={request.id}>
+                <div className="m-feedback-card" key={request.id}>
                   <strong>{request.prompt}</strong>
                   <p>{request.reply_text || 'Đang chờ người báo trả lời'}</p>
                 </div>
@@ -1114,14 +1118,14 @@ function StaffDetail({
                   <ActionChoice label="Đóng hồ sơ sự cố" onClick={() => setAction('close')} />
                 )}
                 {manager && ['resolved', 'closed'].includes(detail.status) && (
-                  <ActionChoice label="Mở lại sự cố (Reopen)" onClick={() => setAction('reopen')} />
+                  <ActionChoice label="Mở lại sự cố" onClick={() => setAction('reopen')} />
                 )}
                 {permissions?.canAssign &&
                   ['reported', 'assigned', 'in_progress'].includes(detail.status) && (
                     <ActionChoice label="Phân công nhân viên" onClick={() => setAction('assign')} />
                   )}
                 {manager && detail.triage_required && detail.status === 'reported' && (
-                  <ActionChoice label="Phân loại thủ công (Triage)" onClick={() => setAction('triage')} />
+                  <ActionChoice label="Phân loại thủ công" onClick={() => setAction('triage')} />
                 )}
                 {permissions?.canAdjustPriority &&
                   ['reported', 'assigned'].includes(detail.status) &&
@@ -1143,7 +1147,7 @@ function StaffDetail({
                   )}
                 {manager && detail.status !== 'closed' && (
                   <ActionChoice
-                    label="Đánh dấu trùng / không hợp lệ (Disposition)"
+                    label="Đánh dấu trùng / không hợp lệ"
                     onClick={() => setAction('disposition')}
                   />
                 )}
@@ -1162,7 +1166,7 @@ function StaffDetail({
                             resolve: 'Hoàn tất xử lý',
                             close: 'Đóng sự cố',
                             reopen: 'Mở lại sự cố',
-                            disposition: 'Kết thúc hồ sơ (Disposition)',
+                            disposition: 'Kết thúc hồ sơ',
                             correct_location: 'Đính chính vị trí sự cố',
                           } as Record<Action, string>
                         )[action]
@@ -1244,7 +1248,7 @@ function StaffDetail({
 
                   {action === 'resolve' && (
                     <label className="m-field">
-                      Kết quả giải quyết sự cố <b>*</b>
+                      <span>Kết quả giải quyết sự cố <b>*</b></span>
                       <textarea
                         rows={3}
                         value={resolution}
@@ -1270,7 +1274,7 @@ function StaffDetail({
                       </label>
                       {disposition === 'duplicate' && (
                         <label className="m-field">
-                          Mã sự cố gốc <b>*</b>
+                          <span>Mã sự cố gốc <b>*</b></span>
                           <input
                             value={duplicateId}
                             onChange={(event) => setDuplicateId(event.target.value)}
@@ -1284,7 +1288,7 @@ function StaffDetail({
                   {action === 'correct_location' && (
                     <>
                       <label className="m-field">
-                        Tòa nhà / khu vực mới <b>*</b>
+                        <span>Tòa nhà / khu vực mới <b>*</b></span>
                         {usesLocationCatalog ? (
                           <select value={correctLocationId} onChange={(event) => setCorrectLocationId(event.target.value)}>
                             <option value="">Chọn vị trí</option>
@@ -1309,7 +1313,7 @@ function StaffDetail({
 
                   {action !== 'resolve' && (
                     <label className="m-field">
-                      Lý do thao tác {action === 'close' ? '(tùy chọn)' : <b>*</b>}
+                      <span>Lý do thao tác {action === 'close' ? '(tùy chọn)' : <b>*</b>}</span>
                       <textarea
                         rows={3}
                         value={reason}

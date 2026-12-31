@@ -182,7 +182,7 @@ export const demoClient = {
     adminCatalogAdapter.setBearerToken(null)
     reporterExperienceAdapter.setBearerToken(null)
 
-    if (typeof fetch !== 'undefined') {
+    if (!token?.startsWith('mock-bearer-') && typeof fetch !== 'undefined') {
       try {
         await fetch('/api/v1/auth/logout', {
           method: 'POST',

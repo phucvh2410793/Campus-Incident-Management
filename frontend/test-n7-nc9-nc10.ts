@@ -196,7 +196,7 @@ assert.equal(visibleForNewDept.department_id, 'dept-it')
 // Kiểm tra UI invariants & tài liệu báo cáo
 const staffUi = readFileSync(resolve(process.cwd(), 'src/modern/StaffWorkspace.tsx'), 'utf-8')
 const appUi = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf-8')
-assert.ok(staffUi.includes('Người đang chờ hành động') && staffUi.includes('Hạn SLA tiếp nhận') && staffUi.includes('Lý do phân loại / Triage'))
+assert.ok(staffUi.includes('Người đang chờ hành động') && staffUi.includes('Hạn SLA tiếp nhận') && staffUi.includes('Lý do phân loại'))
 assert.ok(staffUi.includes('Đính chính vị trí sự cố') && staffUi.includes('Kỳ dữ liệu:'))
 assert.ok(appUi.includes("staff_inbox: '/staff/inbox'") && appUi.includes('openStaffDeepLink'))
 assert.ok(existsSync(resolve(process.cwd(), 'N7_NC9_NC10_FRONTEND_REPORT.md')))

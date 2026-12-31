@@ -52,7 +52,9 @@ import {
   errorText,
   formatDate,
   formatHistoryAction,
-  formatLocalDateTimeInput,
+  formatSeverity,
+  formatObservedInput,
+  parseObservedInput,
   priorityLabels,
   statusInfo,
 } from './ui-helpers.ts'
@@ -86,8 +88,8 @@ export function PriorityPill({
 }) {
   if (triage) {
     return (
-      <span className="m-priority triage" aria-label="Cần phân loại thủ công (mốc review 15 phút)">
-        Cần phân loại{showSla && <small> · review 15p</small>}
+      <span className="m-priority triage" aria-label="Cần phân loại thủ công trong 15 phút">
+        Cần phân loại{showSla && <small> · 15 phút</small>}
       </span>
     )
   }
@@ -209,6 +211,7 @@ export function ReporterWorkspace({
 }) {
   const [selected, setSelected] = useState<IncidentSummary | null>(null)
   const [revision, setRevision] = useState(0)
+  const [failedDeepLink, setFailedDeepLink] = useState<string | null>(null)
 
   useEffect(() => {
     if (!initialIncidentId || page !== 'reports') return
@@ -217,6 +220,7 @@ export function ReporterWorkspace({
       .getReporterIncidentDetail(initialIncidentId)
       .then((detail) => {
         if (!active) return
+        setFailedDeepLink(null)
         setSelected({
           id: detail.id,
           version: detail.version,
@@ -233,7 +237,7 @@ export function ReporterWorkspace({
         })
       })
       .catch(() => {
-        // Không tìm thấy hoặc không có quyền truy cập hồ sơ deep link
+        if (active) setFailedDeepLink(initialIncidentId)
       })
     return () => {
       active = false
@@ -257,6 +261,11 @@ export function ReporterWorkspace({
     />
   ) : (
     <>
+      {initialIncidentId && failedDeepLink === initialIncidentId && (
+        <p className="m-error" role="alert">
+          Không thể mở hồ sơ từ liên kết này. Hồ sơ có thể đã bị xóa hoặc nằm ngoài phạm vi truy cập.
+        </p>
+      )}
       <ReporterHome
         revision={revision}
         onRefresh={() => setRevision((value) => value + 1)}
@@ -375,7 +384,7 @@ function ReporterHome({
           <h1>Theo dõi sự cố của bạn</h1>
           <p>Mọi báo cáo, tiến độ xử lý và cập nhật được tập trung tại đây.</p>
         </div>
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="m-heading-actions">
           {import.meta.env.DEV && <button
             type="button"
             className={`m-adapter-toggle ${adapterMode === 'real' ? 'real' : 'mock'}`}
@@ -524,6 +533,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
   const [location, setLocation] = useState('')
   const [description, setDescription] = useState('')
   const [observed, setObserved] = useState('')
+  const [observedText, setObservedText] = useState('')
   const [leakAmount, setLeakAmount] = useState<'small' | 'large' | 'unknown'>('unknown')
   const [nearElectricity, setNearElectricity] = useState<'yes' | 'no' | 'unknown'>('unknown')
   const [slipRisk, setSlipRisk] = useState(false)
@@ -572,6 +582,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     setLocation(p.location_detail || '')
     setDescription(p.description || '')
     setObserved(p.observed_at || '')
+    setObservedText(formatObservedInput(p.observed_at || ''))
   }, [])
 
   const syncDraftVersion = useCallback((draft: ServerDraft | null) => {
@@ -739,7 +750,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
     categoryChoices.find((c) => c.code === category)?.label || categoryInfo[category]?.label || category
 
   const valid =
-    Boolean(category) && title.trim().length >= 5 && (!general || locationStatus === 'known' ? building.trim().length > 0 : true) && description.trim().length >= 20
+    Boolean(category) && title.trim().length >= 5 && (!general || locationStatus === 'known' ? building.trim().length > 0 : true) && description.trim().length >= 20 && (!observedText.trim() || !!observed)
 
   const answers: FormAnswers = useMemo(() =>
     category === 'water_leak'
@@ -866,10 +877,10 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
         <button className="m-text-button" onClick={onCancel}>
           <ArrowLeft size={17} /> Quay lại báo cáo
         </button>
-        <span>BÁO CÁO SỰ CỐ</span>
       </div>
 
       <div className="m-create-heading">
+        <span className="m-eyebrow">BÁO CÁO SỰ CỐ</span>
         <h1>Gửi báo cáo mới</h1>
         <p>Thông tin rõ ràng giúp bộ phận phụ trách xác định vị trí và xử lý nhanh hơn.</p>
       </div>
@@ -967,7 +978,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
               <p className="m-card-intro">Cho biết chuyện gì đã xảy ra và vị trí cụ thể.</p>
               <div className="m-form-grid">
                 <label className="m-field full">
-                  Tiêu đề sự cố <b>*</b>
+                  <span>Tiêu đề sự cố <b>*</b></span>
                   <input
                     value={title}
                     onChange={(event) => setTitle(event.target.value)}
@@ -991,8 +1002,8 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                   </label>
                 )}
                 {general && locationStatus === 'known' && (
-                  <label className="m-field">Tòa nhà / khu vực
-                    <select value={building} onChange={event => setBuilding(event.target.value)}>
+                  <label className="m-field"><span>Tòa nhà / khu vực <b>*</b></span>
+                    <select required value={building} onChange={event => setBuilding(event.target.value)}>
                       <option value="">Chọn địa điểm</option>
                       {catalogLocations.map(item => <option key={item.id} value={item.code}>{item.name}</option>)}
                     </select>
@@ -1000,7 +1011,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                 )}
                 {!general && (
                 <label className="m-field">
-                  Tòa nhà / khu vực <b>*</b>
+                  <span>Tòa nhà / khu vực <b>*</b></span>
                   <input
                     value={building}
                     onChange={(event) => setBuilding(event.target.value)}
@@ -1024,7 +1035,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                 )}
 
                 <label className="m-field full">
-                  Mô tả chi tiết <b>*</b>
+                  <span>Mô tả chi tiết <b>*</b></span>
                   <textarea
                     value={description}
                     onChange={(event) => setDescription(event.target.value)}
@@ -1038,11 +1049,22 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                 <label className="m-field full">
                   Thời điểm quan sát
                   <input
-                    type="datetime-local"
-                    value={observed}
-                    max={formatLocalDateTimeInput()}
-                    onChange={(event) => setObserved(event.target.value)}
+                    type="text"
+                    placeholder="DD/MM/YYYY HH:mm"
+                    value={observedText}
+                    aria-describedby="observed-format"
+                    aria-invalid={!!observedText.trim() && !observed}
+                    onChange={(event) => {
+                      const value = event.target.value
+                      setObservedText(value)
+                      setObserved(parseObservedInput(value) ?? '')
+                    }}
                   />
+                  <small id="observed-format">
+                    {observedText.trim() && !observed
+                      ? 'Nhập đúng ngày/tháng/năm và giờ, không chọn thời điểm trong tương lai.'
+                      : 'Giờ địa phương. Ví dụ 20/12/2026 14:30.'}
+                  </small>
                 </label>
               </div>
 
@@ -1177,7 +1199,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                 )}
               </div>
 
-              <div className="m-safety">
+              {(!general || category === 'facility_damage') && <div className="m-safety">
                 <AlertCircle size={19} />
                 <span>
                   {category === 'phishing'
@@ -1186,6 +1208,7 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                 </span>
               </div>
 
+              }
               <div className="m-form-actions between">
                 <button className="m-button secondary" onClick={() => setStep(1)}>
                   <ArrowLeft size={17} /> Quay lại
@@ -1212,7 +1235,9 @@ function CreateReport({ onCancel, onDone }: { onCancel: () => void; onDone: () =
                 <div>
                   <span>Vị trí</span>
                   <strong>
-                    {building}
+                    {general && locationStatus === 'unknown' ? 'Chưa rõ'
+                      : general && locationStatus === 'not_applicable' ? 'Không áp dụng'
+                      : (general ? catalogLocations.find(item => item.code === building)?.name || building : building)}
                     {location && ` · ${location}`}
                   </strong>
                 </div>
@@ -1687,9 +1712,16 @@ function ReporterDetail({
                 <div>
                   <span>Vị trí sự cố</span>
                   <strong>
-                    <MapPin size={16} /> {detail.building}
+                    <MapPin size={16} /> {detail.location_status === 'unknown' ? 'Chưa rõ'
+                      : detail.location_status === 'not_applicable' ? 'Không áp dụng'
+                      : detail.building}
                     {detail.location_detail && ` · ${detail.location_detail}`}
                   </strong>
+                  {!['resolved', 'closed'].includes(detail.status) && !locEditOpen && (
+                    <button type="button" className="m-text-button" onClick={openLocationEdit}>
+                      <MapPin size={16} /> Đính chính vị trí
+                    </button>
+                  )}
                 </div>
                 <div>
                   <span>Ngày báo cáo</span>
@@ -1707,22 +1739,15 @@ function ReporterDetail({
                       : 'Chờ phân loại SLA'}
                   </strong>
                 </div>
+                <div><span>Mức độ nghiêm trọng</span><strong>{formatSeverity(detail.severity)}</strong></div>
+                <div><span>Thời điểm quan sát</span><strong>{formatDate(detail.observed_at)}</strong></div>
                 <div>
                   <span>Phiên bản hồ sơ</span>
                   <strong>Bản cập nhật v{detail.version}</strong>
                 </div>
               </div>
 
-              <h3>Mô tả chi tiết</h3>
-              <p className="m-detail-text">{detail.description}</p>
-
-              {!['resolved', 'closed'].includes(detail.status) && (
-                <div style={{ marginBottom: '16px' }}>
-                  {!locEditOpen ? (
-                    <button type="button" className="m-button secondary" onClick={openLocationEdit}>
-                      <MapPin size={16} /> Đính chính vị trí sự cố
-                    </button>
-                  ) : (
+              {locEditOpen && !['resolved', 'closed'].includes(detail.status) && (
                     <div className="m-action-form">
                       <div className="m-action-title">
                         <strong>Đính chính vị trí sự cố</strong>
@@ -1731,7 +1756,7 @@ function ReporterDetail({
                         </button>
                       </div>
                       <label className="m-field">
-                        Tòa nhà / khu vực mới <b>*</b>
+                        <span>Tòa nhà / khu vực mới <b>*</b></span>
                         {detail.location_status != null ? (
                           <select value={locCode} onChange={(e) => setLocCode(e.target.value)}>
                             <option value="">Chọn địa điểm</option>
@@ -1754,7 +1779,7 @@ function ReporterDetail({
                         />
                       </label>
                       <label className="m-field">
-                        Lý do đính chính (tối thiểu 5 ký tự) <b>*</b>
+                        <span>Lý do đính chính (tối thiểu 5 ký tự) <b>*</b></span>
                         <textarea
                           rows={2}
                           value={locReason}
@@ -1775,9 +1800,10 @@ function ReporterDetail({
                         {busy ? 'Đang lưu…' : 'Lưu đính chính vị trí'}
                       </button>
                     </div>
-                  )}
-                </div>
               )}
+
+              <h3>Mô tả chi tiết</h3>
+              <p className="m-detail-text">{detail.description}</p>
 
               <h3>Tệp đính kèm ({files.length})</h3>
               {files.length ? (
@@ -1805,6 +1831,7 @@ function ReporterDetail({
                       }}
                     />
                   </label>
+                  <small className="m-muted">PNG, JPG, WebP, PDF · tối đa 10 MB mỗi tệp, 5 tệp mỗi hồ sơ</small>
                   {newFile && (
                     <button className="m-button primary" disabled={busy} onClick={upload}>
                       Tải lên
@@ -1827,7 +1854,7 @@ function ReporterDetail({
                   {feedback.info_requests.map((req) => (
                     <div className="m-feedback-card" key={req.id}>
                       <h4>
-                        {req.requested_by_name || 'Nhân viên xử lý'} ·{' '}
+                        {req.requested_by_name || 'Nhân viên xử lý'}{' '}
                         <span className={`m-status ${req.status === 'answered' ? 'resolved' : 'assigned'}`}>
                           <i />
                           {req.status === 'answered' ? 'Đã trả lời' : 'Cần bổ sung'}
@@ -1842,6 +1869,7 @@ function ReporterDetail({
                         <>
                           <textarea
                             rows={2}
+                            aria-label="Câu trả lời yêu cầu bổ sung"
                             value={replyDrafts[req.id] || ''}
                             onChange={(e) =>
                               setReplyDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
@@ -1880,6 +1908,7 @@ function ReporterDetail({
                       <p>Sự cố đã được đánh dấu giải quyết. Bạn có đồng ý với kết quả xử lý không?</p>
                       <textarea
                         rows={2}
+                        aria-label="Ghi chú xác nhận kết quả"
                         value={confirmNote}
                         onChange={(e) => setConfirmNote(e.target.value)}
                         placeholder="Ghi chú xác nhận (bắt buộc tối thiểu 5 ký tự nếu chưa đồng ý)…"

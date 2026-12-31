@@ -8,6 +8,7 @@ import {
   MapPin,
   Plus,
   RefreshCw,
+  Save,
   Search,
   ShieldAlert,
   Users,
@@ -537,7 +538,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
               <h3>{editingCatId ? 'Chỉnh sửa danh mục sự cố' : 'Thêm danh mục sự cố mới'}</h3>
               <div className="m-form-grid">
                 <label className="m-field">
-                  Mã danh mục (code) <b>*</b>
+                  <span>Mã danh mục (code) <b>*</b></span>
                   <input
                     value={catCode}
                     onChange={(e) => setCatCode(e.target.value)}
@@ -547,7 +548,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   />
                 </label>
                 <label className="m-field">
-                  Tên hiển thị <b>*</b>
+                  <span>Tên hiển thị <b>*</b></span>
                   <input
                     value={catName}
                     onChange={(e) => setCatName(e.target.value)}
@@ -604,7 +605,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </button>
                 )}
                 <button className="m-button primary" disabled={busy}>
-                  <Plus size={16} /> {editingCatId ? 'Lưu thay đổi' : 'Thêm danh mục'}
+                  {editingCatId ? <Save size={16} /> : <Plus size={16} />} {editingCatId ? 'Lưu thay đổi' : 'Thêm danh mục'}
                 </button>
               </div>
             </form>
@@ -659,7 +660,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
               <h3>{editingDeptId ? 'Chỉnh sửa bộ phận' : 'Thêm bộ phận mới'}</h3>
               <div className="m-form-grid">
                 <label className="m-field full">
-                  Tên bộ phận <b>*</b>
+                  <span>Tên bộ phận <b>*</b></span>
                   <input
                     value={deptName}
                     onChange={(e) => setDeptName(e.target.value)}
@@ -682,7 +683,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </button>
                 )}
                 <button className="m-button primary" disabled={busy}>
-                  <Plus size={16} /> {editingDeptId ? 'Lưu bộ phận' : 'Thêm bộ phận'}
+                  {editingDeptId ? <Save size={16} /> : <Plus size={16} />} {editingDeptId ? 'Lưu bộ phận' : 'Thêm bộ phận'}
                 </button>
               </div>
             </form>
@@ -692,7 +693,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                 <div className="m-admin-row" key={dept.id}>
                   <div className="m-admin-row-main">
                     <strong>{dept.name}</strong>
-                    <small>ID: #{dept.id.slice(0, 8)}</small>
+                    <small>ID: #{dept.id.slice(-8)}</small>
                   </div>
                   <div className="m-admin-row-actions">
                     <span className={`m-status ${dept.is_active ? 'resolved' : 'closed'}`}>
@@ -728,7 +729,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
               <h3>{editingLocId ? 'Chỉnh sửa vị trí' : 'Thêm vị trí khuôn viên'}</h3>
               <div className="m-form-grid">
                 <label className="m-field">
-                  Mã vị trí <b>*</b>
+                  <span>Mã vị trí <b>*</b></span>
                   <input
                     value={locCode}
                     onChange={(e) => setLocCode(e.target.value)}
@@ -738,7 +739,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   />
                 </label>
                 <label className="m-field">
-                  Tên vị trí <b>*</b>
+                  <span>Tên vị trí <b>*</b></span>
                   <input
                     value={locName}
                     onChange={(e) => setLocName(e.target.value)}
@@ -788,7 +789,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </button>
                 )}
                 <button className="m-button primary" disabled={busy}>
-                  <Plus size={16} /> {editingLocId ? 'Lưu vị trí' : 'Thêm vị trí'}
+                  {editingLocId ? <Save size={16} /> : <Plus size={16} />} {editingLocId ? 'Lưu vị trí' : 'Thêm vị trí'}
                 </button>
               </div>
             </form>
@@ -841,7 +842,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
               <h3>{editingUserId ? 'Chỉnh sửa / Đặt lại mật khẩu tài khoản' : 'Tạo tài khoản mới'}</h3>
               <div className="m-form-grid">
                 <label className="m-field">
-                  Email <b>*</b>
+                  <span>Email <b>*</b></span>
                   <input
                     type="email"
                     value={userEmail}
@@ -852,7 +853,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   />
                 </label>
                 <label className="m-field">
-                  Tên hiển thị <b>*</b>
+                  <span>Tên hiển thị <b>*</b></span>
                   <input
                     value={userName}
                     onChange={(e) => setUserName(e.target.value)}
@@ -870,7 +871,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </select>
                 </label>
                 <label className="m-field">
-                  Bộ phận {(userRole === 'handler' || userRole === 'department_manager') && <b>*</b>}
+                  <span>Bộ phận {(userRole === 'handler' || userRole === 'department_manager') && <b>*</b>}</span>
                   <select
                     value={userDeptId}
                     onChange={(e) => setUserDeptId(e.target.value)}
@@ -887,10 +888,11 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </select>
                 </label>
                 <label className="m-field full">
-                  {editingUserId
-                    ? 'Đặt lại mật khẩu mới (để trống nếu giữ nguyên, tối thiểu 12 ký tự)'
-                    : 'Mật khẩu khởi tạo (tối thiểu 12 ký tự) '}
-                  {!editingUserId && <b>*</b>}
+                  <span>
+                    {editingUserId
+                      ? 'Đặt lại mật khẩu mới (để trống nếu giữ nguyên, tối thiểu 12 ký tự)'
+                      : <>Mật khẩu khởi tạo (tối thiểu 12 ký tự) <b>*</b></>}
+                  </span>
                   <input
                     type="password"
                     value={userPassword}
@@ -922,12 +924,12 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                   </button>
                 )}
                 <button className="m-button primary" disabled={busy}>
-                  <Plus size={16} /> {editingUserId ? 'Lưu tài khoản' : 'Tạo tài khoản'}
+                  {editingUserId ? <Save size={16} /> : <Plus size={16} />} {editingUserId ? 'Lưu tài khoản' : 'Tạo tài khoản'}
                 </button>
               </div>
             </form>
 
-            <div className="m-toolbar">
+            <div className="m-toolbar m-admin-toolbar">
               <label className="m-search">
                 <Search size={18} />
                 <input
@@ -1031,7 +1033,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
           </div>
         ) : (
           <div className="m-admin-body">
-            <div className="m-toolbar">
+            <div className="m-toolbar m-admin-toolbar">
               <select
                 aria-label="Lọc loại đối tượng kiểm toán"
                 value={auditFilter}
@@ -1048,7 +1050,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
             </div>
             <div className="m-admin-list">
               {auditLogs.length === 0 ? (
-                <p className="m-muted">Chưa có bản ghi nhật ký quản trị phù hợp.</p>
+                <p className="m-muted m-admin-empty">Chưa có bản ghi nhật ký quản trị phù hợp.</p>
               ) : (
                 auditLogs.map((log) => (
                   <div className="m-admin-row" key={log.id}>
@@ -1057,7 +1059,7 @@ export function AdminWorkspace({ user }: { user: UserSummary }) {
                         {log.action} <code>{log.target_type}</code>
                       </strong>
                       <small>
-                        Target: #{log.target_id.slice(0, 8)} · Request: #{log.request_id.slice(0, 8)} ·{' '}
+                        Đối tượng: #{log.target_id.slice(0, 8)} · Mã yêu cầu: #{log.request_id.slice(0, 8)} ·{' '}
                         {formatDate(log.created_at)}
                       </small>
                     </div>

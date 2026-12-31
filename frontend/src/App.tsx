@@ -21,7 +21,7 @@ import { StaffWorkspace } from './modern/StaffWorkspace.tsx'
 import { AdminWorkspace } from './modern/AdminWorkspace.tsx'
 import { MOCK_USERS } from './mocks/mock-users.ts'
 import { HealthPage } from './modern/HealthPage.tsx'
-import { errorText } from './modern/ui-helpers.ts'
+import { displayInitials, errorText } from './modern/ui-helpers.ts'
 import './modern/modern.css'
 import './modern/modern-extra.css'
 
@@ -261,7 +261,7 @@ export default function App() {
         { page: 'create' as Page, label: 'Tạo báo cáo', icon: Plus },
         {
           page: 'inbox' as Page,
-          label: unreadInbox > 0 ? `Hộp thư (${unreadInbox})` : 'Hộp thư thông báo',
+          label: unreadInbox > 0 ? `Hộp thư thông báo (${unreadInbox})` : 'Hộp thư thông báo',
           icon: Bell,
         },
       ]
@@ -272,7 +272,7 @@ export default function App() {
         { page: 'reports' as Page, label: 'Báo cáo của tôi', icon: ClipboardList },
         {
           page: 'staff_inbox' as Page,
-          label: unreadInbox > 0 ? `Hộp thư (${unreadInbox})` : 'Hộp thư thông báo',
+          label: unreadInbox > 0 ? `Hộp thư thông báo (${unreadInbox})` : 'Hộp thư thông báo',
           icon: Bell,
         },
         ...(isAdmin ? [{ page: 'admin' as Page, label: 'Quản trị hệ thống', icon: FolderKanban }] : []),
@@ -287,6 +287,13 @@ export default function App() {
         <p>Vui lòng chờ trong giây lát.</p>
       </div>
     )
+  }
+
+  if (page === 'health' && !session) {
+    return <main className="m-public-health">
+      <button type="button" className="m-text-button" onClick={() => go('login')}>Về trang đăng nhập</button>
+      <HealthPage />
+    </main>
   }
 
   if (page === 'login') {
@@ -333,6 +340,7 @@ export default function App() {
                   value={demoMode ? 'mock' : 'real'}
                   onChange={(e) => {
                     const mock = e.target.value === 'mock'
+                    setLoginError('')
                     setDemoMode(mock)
                     setPassword('')
                     setEmail(mock ? MOCK_USERS['user-reporter'].email : 'reporter@demo.invalid')
@@ -353,7 +361,7 @@ export default function App() {
                 >
                   {Object.values(MOCK_USERS).map((u) => (
                     <option key={u.id} value={u.email}>
-                      {u.display_name} · {u.role}
+                      {u.display_name}
                     </option>
                   ))}
                 </select>
@@ -385,7 +393,7 @@ export default function App() {
                 {loginError}
               </p>
             )}
-            <button className="m-button primary wide" disabled={loggingIn}>
+            <button className="m-button primary wide m-login-submit" disabled={loggingIn}>
               {loggingIn ? 'Đang vào hệ thống…' : 'Vào hệ thống'}
               <ArrowRight size={18} />
             </button>
@@ -405,6 +413,8 @@ export default function App() {
 
   return (
     <div className="m-app">
+      {menuOpen && <button type="button" className="m-menu-backdrop" aria-label="Đóng điều hướng"
+        onClick={() => setMenuOpen(false)} />}
       <aside className={`m-sidebar ${menuOpen ? 'open' : ''}`}>
         <button
           className="m-sidebar-brand"
@@ -503,11 +513,7 @@ export default function App() {
               </span>
             )}
             <span className="m-avatar" title={session?.user.display_name}>
-              {session?.user.display_name
-                .split(' ')
-                .slice(-2)
-                .map((word) => word[0])
-                .join('') || '?'}
+              {displayInitials(session?.user.display_name)}
             </span>
           </div>
         </header>
@@ -557,6 +563,7 @@ export default function App() {
       {passwordModalOpen && (
         <div
           className="m-overlay"
+          onKeyDown={(event) => { if (event.key === 'Escape') setPasswordModalOpen(false) }}
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setPasswordModalOpen(false)
           }}
@@ -566,6 +573,7 @@ export default function App() {
               <span>BẢO MẬT TÀI KHOẢN</span>
               <button
                 onClick={() => setPasswordModalOpen(false)}
+                autoFocus
                 aria-label="Đóng hộp thoại đổi mật khẩu"
                 className="m-close-btn"
               >
@@ -579,7 +587,7 @@ export default function App() {
               </p>
               <form className="m-admin-form" onSubmit={submitChangePassword}>
                 <label className="m-field">
-                  Mật khẩu hiện tại <b>*</b>
+                  <span>Mật khẩu hiện tại <b>*</b></span>
                   <input
                     type="password"
                     value={currentPassword}
@@ -589,7 +597,7 @@ export default function App() {
                   />
                 </label>
                 <label className="m-field">
-                  Mật khẩu mới (tối thiểu 12 ký tự) <b>*</b>
+                  <span>Mật khẩu mới (tối thiểu 12 ký tự) <b>*</b></span>
                   <input
                     type="password"
                     value={newPassword}
@@ -600,7 +608,7 @@ export default function App() {
                   />
                 </label>
                 <label className="m-field">
-                  Nhập lại mật khẩu mới <b>*</b>
+                  <span>Nhập lại mật khẩu mới <b>*</b></span>
                   <input
                     type="password"
                     value={confirmPassword}
@@ -625,17 +633,17 @@ export default function App() {
                 </button>
               </form>
               {demoClient.getAdapterMode() === 'real' && (
-                <section aria-labelledby="account-sessions-title">
+                <section className="m-account-sessions" aria-labelledby="account-sessions-title">
                   <h3 id="account-sessions-title">Phiên đăng nhập</h3>
                   {sessionError && <p className="m-error" role="alert">{sessionError}</p>}
                   {!accountSessions && !sessionError && <p role="status">Đang tải phiên đăng nhập…</p>}
                   {accountSessions?.length === 0 && <p>Không có phiên đăng nhập đang hoạt động.</p>}
                   {accountSessions?.map((item) => (
-                    <div className="m-field" key={item.id}>
+                    <div className="m-session-card" key={item.id}>
                       <span>{item.is_current ? 'Phiên hiện tại' : 'Phiên khác'}</span>
                       <small>Đăng nhập lúc {new Date(item.created_at).toLocaleString('vi-VN')}</small>
                       {!item.is_current && (
-                        <button type="button" className="m-button" disabled={revoking !== null}
+                        <button type="button" className="m-button secondary" disabled={revoking !== null}
                           onClick={() => void revokeAccountSession(item.id)}>
                           {revoking === item.id ? 'Đang thu hồi…' : 'Thu hồi phiên'}
                         </button>

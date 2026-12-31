@@ -111,7 +111,7 @@ export function ReporterInbox({
           <h1>Thông báo của bạn</h1>
           <p>Theo dõi yêu cầu bổ sung, cập nhật tiến độ và mở thẳng hồ sơ sự cố liên quan.</p>
         </div>
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="m-heading-actions">
           {import.meta.env.DEV && (
             <button
               type="button"
@@ -150,12 +150,12 @@ export function ReporterInbox({
             <h2>Danh sách thông báo</h2>
             <p>{unreadCount > 0 ? `${unreadCount} thông báo chưa đọc` : 'Bạn đã đọc hết thông báo'}</p>
           </div>
-          <div style={{ display: 'flex', gap: '8px' }} role="tablist" aria-label="Bộ lọc hộp thư">
+          <div className="m-panel-tabs m-inbox-tabs" role="tablist" aria-label="Bộ lọc hộp thư">
             <button
               type="button"
               role="tab"
               aria-selected={!unreadOnly}
-              className={`m-button ${!unreadOnly ? 'primary' : 'secondary'}`}
+              className={!unreadOnly ? 'active' : ''}
               onClick={() => {
                 setLoading(true)
                 setCursors([undefined])
@@ -168,7 +168,7 @@ export function ReporterInbox({
               type="button"
               role="tab"
               aria-selected={unreadOnly}
-              className={`m-button ${unreadOnly ? 'primary' : 'secondary'}`}
+              className={unreadOnly ? 'active' : ''}
               onClick={() => {
                 setLoading(true)
                 setCursors([undefined])

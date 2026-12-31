@@ -5,16 +5,18 @@ export function HealthPage() {
   const [state, setState] = useState<'loading' | 'online' | 'offline'>('loading')
   const [revision, setRevision] = useState(0)
   useEffect(() => {
+    let active = true
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 5000)
     fetch('/api/v1/health/live', { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok || (await response.json()).status !== 'ok') throw new Error()
-        setState('online')
+        if (active) setState('online')
       })
-      .catch(() => setState('offline'))
+      .catch(() => { if (active) setState('offline') })
       .finally(() => clearTimeout(timeout))
     return () => {
+      active = false
       clearTimeout(timeout)
       controller.abort()
     }

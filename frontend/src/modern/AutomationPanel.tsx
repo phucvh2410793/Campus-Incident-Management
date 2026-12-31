@@ -2,6 +2,12 @@ import { useEffect, useState } from 'react'
 import { demoClient } from '../api/demo-client.ts'
 import type { OutboxEventMock, NotificationMock } from '../mocks/automation-outbox-mock.ts'
 import type { UserSummary } from '../types/auth.ts'
+import { formatHistoryAction } from './ui-helpers.ts'
+
+const deliveryLabels: Record<string, string> = {
+  pending: 'Chờ xử lý', processing: 'Đang xử lý', done: 'Hoàn tất',
+  failed: 'Thất bại', sent: 'Đã gửi', uncertain: 'Chưa rõ kết quả',
+}
 
 export function AutomationPanel({ user, revision }: { user: UserSummary; revision: number }) {
   const [events, setEvents] = useState<OutboxEventMock[]>([])
@@ -34,17 +40,21 @@ export function AutomationPanel({ user, revision }: { user: UserSummary; revisio
 
   return <section className="m-section m-automation" aria-label="Giám sát automation">
     <h2>Automation và thông báo</h2>
-    <p>100 sự kiện gần nhất trong phạm vi quyền. Thông báo uncertain cần kiểm tra thủ công, không tự gửi lại.</p>
+    <p>100 sự kiện gần nhất trong phạm vi quyền. Thông báo chưa rõ kết quả cần kiểm tra thủ công.</p>
     {loading ? <p role="status">Đang tải automation…</p> : error ? <div role="alert">
       <p>{error}</p><button className="m-button secondary" onClick={() => { setLoading(true); setRefresh(v => v + 1) }}>Thử tải lại automation</button>
     </div> : <>
       <p>{events.filter(e => e.status === 'failed').length} sự kiện lỗi · {notifications.filter(n => n.status === 'uncertain').length} thông báo chưa rõ kết quả</p>
       {events.length === 0 ? <p>Chưa có sự kiện automation.</p> : events.map(e => <article key={e.id} className="m-automation-event">
-        <strong>{e.incident_title || e.incident_id}</strong><p>{e.event_type} · {e.status} · lần thử {e.attempt_count}/{e.max_attempts}</p>
+        <strong>{e.incident_title || e.incident_id}</strong><p>{formatHistoryAction(e.event_type)} · {deliveryLabels[e.status] ?? e.status} · lần thử {e.attempt_count}/{e.max_attempts}</p>
         {e.error_message && <p>{e.error_message}</p>}
-        {user.role === 'administrator' && e.status === 'failed' && <button className="m-button secondary" onClick={() => { setRetryId(e.id); setReason('') }}>Thử lại sự kiện {e.id.slice(0, 8)}</button>}
+        {user.role === 'administrator' && e.status === 'failed' && <button className="m-button secondary" onClick={() => { setRetryId(e.id); setReason('') }}>Thử lại sự kiện</button>}
       </article>)}
-      {notifications.map(n => <p key={n.id}>{n.kind} · {n.status} {n.error_message}</p>)}
+      {notifications.length > 0 && <h3>Lịch sử gửi thông báo</h3>}
+      {notifications.map(n => <article key={n.id} className="m-automation-event">
+        <strong>{n.kind === 'email' ? 'Email' : formatHistoryAction(n.kind)}</strong>
+        <p>{deliveryLabels[n.status] ?? n.status}{n.error_message && ` · ${n.error_message}`}</p>
+      </article>)}
     </>}
     {retryId && <div className="m-automation-retry">
       <label className="m-field">Lý do thử lại automation<textarea value={reason} onChange={e => setReason(e.target.value)} /></label>
