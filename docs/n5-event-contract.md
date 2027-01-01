@@ -130,11 +130,7 @@ Bảng `notifications` bảo vệ chống gửi email trùng lặp:
   - Nếu đã có bản ghi: trả về bản ghi hiện tại và `should_send=False`.
 - Hàm `complete_notification` ghi nhận kết quả: `sent`, `failed` hoặc `uncertain`. Các bản ghi `sent` và `uncertain` không được tự động gửi lại.
 
-## 6. Workflow n8n giả lập (`mock-event-receiver.json`) (W2)
-
-Nằm tại `workflows/mock-event-receiver.json`, tiếp nhận webhook POST, kiểm tra envelope, và trả về HTTP 200 xác nhận kèm `run_id` giả lập.
-
-## 7. Service Bearer Authentication `/internal/*` (W3)
+## 6. Service Bearer Authentication `/internal/*` (W3)
 
 Để n8n gọi ngược lại backend thực hiện các thao tác xử lý nghiệp vụ (`/internal/*`) mà không dùng token người dùng:
 - n8n sử dụng **Service Bearer Token** riêng biệt (`Authorization: Bearer <service_token>`).
@@ -150,7 +146,7 @@ Nằm tại `workflows/mock-event-receiver.json`, tiếp nhận webhook POST, ki
   - `POST /internal/sla/check`: Kiểm tra SLA định kỳ cho job n8n.
   - `POST /internal/webhooks/verify`: Endpoint xác thực webhook inbound bằng chữ ký HMAC và timestamp.
 
-## 8. HMAC Timestamp & Event ID ngoài Git (W3)
+## 7. HMAC Timestamp & Event ID ngoài Git (W3)
 
 - Bí mật HMAC được nạp từ biến môi trường ngoài Git (`CIM_WEBHOOK_HMAC_SECRET` hoặc `WEBHOOK_HMAC_SECRET`).
 - Hỗ trợ xoay vòng bí mật (`CIM_WEBHOOK_HMAC_SECRETS_ROTATION`).
@@ -160,7 +156,7 @@ Nằm tại `workflows/mock-event-receiver.json`, tiếp nhận webhook POST, ki
   - Kiểm tra định dạng UUID của `X-CIM-Event-ID` (`invalid_event_id` -> 422).
   - Kiểm tra đầy đủ header bắt buộc (`missing_headers` -> 400).
 
-## 9. Fixture và kiểm thử
+## 8. Fixture và kiểm thử
 
 - Fixture JSON: `workflows/events/`
 - Test hợp đồng và signature W1: `backend/tests/test_automation_events.py`
@@ -169,9 +165,9 @@ Nằm tại `workflows/mock-event-receiver.json`, tiếp nhận webhook POST, ki
 - Test dispatcher ký HMAC, backoff, dead-letter, n8n down và phục hồi sau restart W4: `backend/tests/test_automation_dispatcher.py`
 - Test workflow W5 (chữ ký giả, timestamp quá hạn/tương lai, event trùng, run ID): `backend/tests/test_automation_workflow.py`
 
-## 10. Workflow webhook xử lý event (W5)
+## 9. Workflow webhook xử lý event (W5)
 
-`workflows/event-processor.json` là workflow n8n thật thay cho mock receiver W2:
+`workflows/event-processor.json` xử lý các sự kiện từ outbox worker:
 
 1. `Webhook Receiver` nhận `POST` tại path `events` và bật **Raw Body** để giữ nguyên
    bytes phục vụ kiểm chữ ký.
@@ -201,8 +197,7 @@ Nằm tại `workflows/mock-event-receiver.json`, tiếp nhận webhook POST, ki
 
 Workflow không nhúng token hay HMAC secret vào JSON; chỉ chứa tham chiếu credential và
 expression `$execution.id`. Khi import, tạo credential trước, sau đó publish workflow.
-Nếu vẫn giữ `mock-event-receiver.json` ở cùng path `events`, phải tắt một trong hai
-workflow để tránh trùng webhook.
+Nếu n8n đã import bản demo W2, tắt workflow cũ dùng webhook `events` trước khi publish.
 
 ### Hành vi theo tiêu chí W5
 
@@ -225,7 +220,7 @@ backend\.venv\Scripts\python.exe scripts\send-signed-event.py `
 Thêm `--timestamp-offset -301` để kiểm tra nhánh từ chối event quá hạn. Chạy lại cùng
 `--event-id` sau khi event đã `done` để kiểm tra nhánh duplicate.
 
-## 11. Notification Claim, Idempotency và Email thử nghiệm (W6)
+## 10. Notification Claim, Idempotency và Email thử nghiệm (W6)
 
 Nhằm bảo vệ hệ thống không gửi email trùng lặp và tuân thủ chặt chẽ quyền riêng tư dữ liệu:
 
@@ -258,7 +253,7 @@ Hàm `validate_notification_safety()` kiểm tra và chặn mọi email nếu ph
 - **Mật khẩu & Bí mật**: Tuyệt đối không gửi `password`, `password_hash`, token phiên (`Bearer`, `access_token`), HMAC secret hay API key.
 - **Ghi chú nội bộ**: Tuyệt đối không đưa ghi chú nội bộ của nhân viên (`[internal]`, `internal_note`, `visibility: internal`) vào email gửi cho người dùng.
 
-## 12. Dead-letter Queue, Admin Retry và Trạng thái Sent/Failed/Uncertain (W7)
+## 11. Dead-letter Queue, Admin Retry và Trạng thái Sent/Failed/Uncertain (W7)
 
 Nhằm đảm bảo mọi lỗi giữa chừng đều truy vết được và ngăn ngừa sự cố gửi lặp thư:
 
@@ -308,7 +303,7 @@ backend\.venv\Scripts\python.exe -m app.automation.run_worker --retry-notificati
 Bộ kiểm thử chấp nhận toàn diện cho W6 và W7 được triển khai tại:
 `backend/tests/test_automation_notifications.py` (34 test cases bao phủ kịch bản gửi đúng người/link, chặn file/secret/ghi chú nội bộ, dead-letter, lý do admin retry, và bất biến uncertain).
 
-## 13. Ghép Event Thật Từ N2/N3/N4, Workflow Evaluate và Schedule SLA Check (W8)
+## 12. Ghép Event Thật Từ N2/N3/N4, Workflow Evaluate và Schedule SLA Check (W8)
 
 Nhằm hoàn thiện luồng tích hợp tự động hóa cho mốc W8:
 
@@ -347,7 +342,7 @@ Bộ kiểm thử chấp nhận tích hợp W8 tại `backend/tests/test_automat
 - Bất biến kiểm tra SLA báo một lần/mức và dispatch event `sla.escalated`.
 - Kiểm thử workflow file JSON và cờ CLI `--check-sla`.
 
-## 14. Email Cập Nhật Public State, Khóa Chống Trùng và Giới Hạn Nội Dung (W9)
+## 13. Email Cập Nhật Public State, Khóa Chống Trùng và Giới Hạn Nội Dung (W9)
 
 Nhằm bảo đảm người báo sự cố luôn được thông báo minh bạch về tiến độ công khai mà không làm lộ dữ liệu nội bộ:
 
@@ -383,7 +378,7 @@ Bộ kiểm thử chấp nhận W9 tại `backend/tests/test_automation_w9_integ
 - Bộ lọc Content Safety chặn ghi chú nội bộ, link staff và mật khẩu.
 - Khóa chống trùng chặn gửi lặp khi retry qua repository và API `POST /internal/notifications/dispatch`.
 
-## 15. Kiểm Thử Khả Năng Chống Chịu Lỗi & Độ Tin Cậy T13–T15 (W10)
+## 14. Kiểm Thử Khả Năng Chống Chịu Lỗi & Độ Tin Cậy T13–T15 (W10)
 
 Mốc W10 tập trung kiểm thử toàn diện các tình huống gián đoạn dịch vụ, duplicate delivery, lệch xung nhịp đồng hồ và phục hồi sau sự cố:
 
@@ -419,7 +414,7 @@ Mốc W10 tập trung kiểm thử toàn diện các tình huống gián đoạn
 Toàn bộ kịch bản kiểm thử T13–T15 được thực thi tự động tại:
 `backend/tests/test_automation_w10_integration.py` (7/7 tests đạt 100%).
 
-## 16. Runbook Vận Hành, Dựng n8n Sạch và Xử Lý Sự Cố (W11)
+## 15. Runbook Vận Hành, Dựng n8n Sạch và Xử Lý Sự Cố (W11)
 
 Mốc W11 hoàn thiện bộ hướng dẫn vận hành chuẩn (SOP / Runbook) giúp bất kỳ kỹ sư hoặc thành viên nào trong dự án có thể dễ dàng dựng môi trường n8n hoàn toàn mới, cấu hình credentials bảo mật, import và kích hoạt các workflow tự động hóa, kiểm tra hàng chờ lỗi (DLQ) và thực hiện các quy trình phục hồi hệ thống.
 
@@ -450,7 +445,7 @@ Chi tiết toàn bộ tài liệu runbook nằm tại:
    - Mô phỏng n8n down và phục hồi qua worker.
    - Kích hoạt rà soát SLA tức thời với `--check-sla`.
 
-## 17. Regression & Kiểm Tra Bàn Giao (W12)
+## 16. Regression & Kiểm Tra Bàn Giao (W12)
 
 Mốc W12 hoàn tất kiểm thử hồi quy toàn diện (automation/outbox, email safety, scheduled SLA job) và xác minh bản bàn giao sạch credentials:
 
@@ -470,7 +465,7 @@ endpoint, which sends only to the incident reporter and never reclassifies this 
 The notification key `(event_id, kind, recipient_user_id)` suppresses replay, including
 `sent` and `uncertain` outcomes. A retry uses the original state snapshot.
 
-## 18. Inbox cá nhân & Event thông báo mới (N5-NC9)
+## 17. Inbox cá nhân & Event thông báo mới (N5-NC9)
 
 `backend/app/automation/inbox.py` và `backend/app/automation/inbox_router.py` triển khai hộp thư thông báo cá nhân trên web, tách biệt hoàn toàn với trạng thái gửi email (`notifications`):
 

@@ -94,5 +94,5 @@ console.log('✓ Tài liệu frontend/N6_REPORTER_DEMO_GUIDE.md đầy đủ hư
 
 await demoClient.logout()
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ TASK N6-W11 CỦA ĐỖ TUẤN KIỆT!')
+console.log('Đạt các kiểm thử N6-W11.')
 console.log('✅ Tiêu chí hoàn thành cốt lõi: Hướng dẫn thao tác reporter, dữ liệu reset 3 tình huống, có đường chính/dự phòng và minh họa đúng bản chạy.')

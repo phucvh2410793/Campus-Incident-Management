@@ -55,6 +55,13 @@ export interface AccountSession {
   is_current: boolean
 }
 
+function setAdapterTokens(token: string | null): void {
+  staffApiAdapter.setBearerToken(token)
+  reporterApiAdapter.setBearerToken(token)
+  adminCatalogAdapter.setBearerToken(token)
+  reporterExperienceAdapter.setBearerToken(token)
+}
+
 export const demoClient = {
   // N6-W11: Đặt lại dữ liệu demo người báo cáo về trạng thái gốc
   resetReporterDemoData(): void {
@@ -95,19 +102,13 @@ export const demoClient = {
       }
       const data = await resp.json()
       session = { user: data.user, accessToken: data.access_token }
-      staffApiAdapter.setBearerToken(data.access_token)
-      reporterApiAdapter.setBearerToken(data.access_token)
-      adminCatalogAdapter.setBearerToken(data.access_token)
-      reporterExperienceAdapter.setBearerToken(data.access_token)
+      setAdapterTokens(data.access_token)
       return session
     }
 
     const result = await mockApi.login({ email })
     session = { user: result.user, accessToken: result.access_token }
-    staffApiAdapter.setBearerToken(result.access_token)
-    reporterApiAdapter.setBearerToken(result.access_token)
-    adminCatalogAdapter.setBearerToken(result.access_token)
-    reporterExperienceAdapter.setBearerToken(result.access_token)
+    setAdapterTokens(result.access_token)
     return session
   },
 
@@ -126,18 +127,12 @@ export const demoClient = {
         if (resp.ok) {
           const data = await resp.json()
           session = { user: data.user, accessToken: data.access_token }
-          staffApiAdapter.setBearerToken(data.access_token)
-          reporterApiAdapter.setBearerToken(data.access_token)
-          adminCatalogAdapter.setBearerToken(data.access_token)
-          reporterExperienceAdapter.setBearerToken(data.access_token)
+          setAdapterTokens(data.access_token)
           return session
         }
         if (resp.status === 401) {
           session = null
-          staffApiAdapter.setBearerToken(null)
-          reporterApiAdapter.setBearerToken(null)
-          adminCatalogAdapter.setBearerToken(null)
-          reporterExperienceAdapter.setBearerToken(null)
+          setAdapterTokens(null)
           return null
         }
       } catch {
@@ -177,10 +172,7 @@ export const demoClient = {
     const previousUserId = session?.user.id
     session = null
     clearLocalDraft(previousUserId)
-    staffApiAdapter.setBearerToken(null)
-    reporterApiAdapter.setBearerToken(null)
-    adminCatalogAdapter.setBearerToken(null)
-    reporterExperienceAdapter.setBearerToken(null)
+    setAdapterTokens(null)
 
     if (!token?.startsWith('mock-bearer-') && typeof fetch !== 'undefined') {
       try {
@@ -216,10 +208,7 @@ export const demoClient = {
     }
     const data = await resp.json()
     session = { user: data.user, accessToken: data.access_token }
-    staffApiAdapter.setBearerToken(data.access_token)
-    reporterApiAdapter.setBearerToken(data.access_token)
-    adminCatalogAdapter.setBearerToken(data.access_token)
-    reporterExperienceAdapter.setBearerToken(data.access_token)
+    setAdapterTokens(data.access_token)
     return session
   },
 

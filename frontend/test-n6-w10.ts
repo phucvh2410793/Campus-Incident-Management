@@ -216,5 +216,5 @@ console.log('✓ Cô lập dữ liệu chéo reporter (T07) và kiểm soát l�
 
 reporterApiAdapter.reset()
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ TASK N6-W10 CỦA ĐỖ TUẤN KIỆT!')
+console.log('Đạt các kiểm thử N6-W10.')
 console.log('✅ Tiêu chí hoàn thành cốt lõi: E2E reporter tạo/xem/bổ sung/upload/lỗi phiên & file xanh; T16 phần reporter xanh; UI và DB cùng trạng thái.')

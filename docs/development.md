@@ -1,5 +1,7 @@
 # Thiết lập môi trường phát triển
 
+[English](development.en.md) · **Tiếng Việt**
+
 ## Công cụ
 
 - Docker Desktop với Linux containers và Docker Compose để chạy toàn bộ stack.

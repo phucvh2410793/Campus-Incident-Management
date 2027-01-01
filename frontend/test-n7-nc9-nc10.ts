@@ -152,7 +152,7 @@ try {
 // ============================================================================
 // 4. N7-NC10-02: QUYỀN SAU CHUYỂN BỘ PHẬN, UI INVARIANTS & BÁO CÁO FRONTEND
 // ============================================================================
-console.log('\n--- 4. Kiểm thử N7-NC10-02: Quyền sau chuyển bộ phận, UI evondevKit & Báo cáo Frontend ---')
+console.log('\n--- 4. Kiểm thử N7-NC10-02: Quyền sau chuyển bộ phận, giao diện & Báo cáo Frontend ---')
 
 // Reporter bị chặn gửi yêu cầu bổ sung
 let reporterBlocked = false
@@ -205,4 +205,4 @@ console.log('✓ Quyền sau chuyển bộ phận, Staff Inbox/deep link, Dashbo
 await demoClient.logout()
 demoClient.resetDemoData()
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ N7-NC9-01, N7-NC10-01 & N7-NC10-02 CỦA NGUYỄN NHẬT QUANG!')
+console.log('Đạt các kiểm thử N7-NC9-01, N7-NC10-01 & N7-NC10-02.')

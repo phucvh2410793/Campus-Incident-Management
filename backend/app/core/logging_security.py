@@ -1,10 +1,4 @@
-"""Security utilities for redaction, secret protection, and audit safety (N1-W10).
-
-Ensures:
-- Sensitive headers (Authorization, Cookie, etc.) are never logged in plaintext.
-- Passwords and tokens are never written to audit logs, application logs, or exports.
-- Only hashes (Argon2 for passwords, SHA-256 for tokens) reside in the database.
-"""
+"""Mask sensitive fields and write structured HTTP access logs."""
 
 import json
 import logging
@@ -40,18 +34,10 @@ REDACTED_PLACEHOLDER = "[REDACTED]"
 
 def redact_sensitive_headers(headers: dict[str, str] | list[tuple[str, str]]) -> dict[str, str]:
     """Return a copy of headers with sensitive values masked."""
-    if isinstance(headers, list):
-        header_dict = dict(headers)
-    else:
-        header_dict = dict(headers)
-
-    redacted = {}
-    for key, value in header_dict.items():
-        if key.lower() in SENSITIVE_HEADERS:
-            redacted[key] = REDACTED_PLACEHOLDER
-        else:
-            redacted[key] = value
-    return redacted
+    return {
+        key: REDACTED_PLACEHOLDER if key.lower() in SENSITIVE_HEADERS else value
+        for key, value in dict(headers).items()
+    }
 
 
 def redact_sensitive_data(data: Any) -> Any:

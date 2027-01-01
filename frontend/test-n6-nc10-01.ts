@@ -256,9 +256,9 @@ try {
 }
 
 // ============================================================================
-// 5. KIỂM TRA ĐỒNG BỘ GIAO DIỆN EVONDEVKIT & TRẠNG THÁI LOADING/EMPTY/ERROR/RETRY
+// 5. TRẠNG THÁI GIAO DIỆN, NHÁP VÀ PHẢN HỒI
 // ============================================================================
-console.log('\n--- 5. Kiểm tra Đồng bộ Giao diện evondevKit & Trạng thái Loading/Empty/Error/Retry ---')
+console.log('\n--- 5. Trạng thái loading, empty, error và retry ---')
 
 const inboxUi = readFileSync(resolve(process.cwd(), 'src/modern/ReporterInbox.tsx'), 'utf-8')
 const reporterUi = readFileSync(resolve(process.cwd(), 'src/modern/ReporterWorkspace.tsx'), 'utf-8')
@@ -268,10 +268,10 @@ assert.ok(inboxUi.includes('<Loading />') && inboxUi.includes('<ErrorState') && 
 assert.ok(reporterUi.includes('Lần lưu nháp gần nhất') && reporterUi.includes('draft_conflict'))
 assert.ok(reporterUi.includes('Yêu cầu bổ sung từ nhân viên') && reporterUi.includes('Xác nhận kết quả xử lý'))
 assert.ok(appUi.includes("inbox: '/reporter/inbox'") && appUi.includes('incidentIdFromPath'))
-console.log('✓ ReporterInbox, ReporterWorkspace và App.tsx đồng bộ hoàn toàn theo form evondevKit')
+console.log('✓ ReporterInbox, ReporterWorkspace và App.tsx có các thành phần được kiểm tra')
 
 await demoClient.logout()
 demoClient.resetReporterDemoData()
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ TASK N6-NC10-01 CỦA ĐỖ TUẤN KIỆT!')
+console.log('Đạt các kiểm thử N6-NC10-01.')
 console.log('✅ Tiêu chí hoàn thành: Draft server N2, phản hồi/xác nhận N4, inbox/unread/deep link N5 xanh; không lẫn tài khoản.')

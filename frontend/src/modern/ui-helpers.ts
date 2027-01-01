@@ -50,8 +50,8 @@ export function displayInitials(name = ''): string {
   return words.slice(-2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase('vi-VN') || '?'
 }
 
-/** Format a local Date for `<input type="datetime-local">` max attribute without UTC offset bug. */
-export function formatLocalDateTimeInput(date: Date = new Date()): string {
+// Keep the local time entered in the form when checking or displaying a date.
+function formatLocalDateTimeInput(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
@@ -113,7 +113,7 @@ export const formatDate = (value: string | null | undefined) =>
 
 const severityLabels: Record<string, string> = { low: 'Thấp', medium: 'Trung bình', high: 'Cao', critical: 'Nghiêm trọng' }
 export function formatSeverity(value: string | null | undefined): string {
-  return value ? severityLabels[value] ?? 'Chưa đánh giá' : 'Chưa đánh giá'
+  return severityLabels[value ?? ''] ?? 'Chưa đánh giá'
 }
 
 const answerLabels: Record<string, string> = {

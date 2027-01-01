@@ -14,5 +14,4 @@ Thiết kế dựa trên `README.md` và `docs/business-requirements.md` của r
 
 ## Kết nối dữ liệu
 
-Các màn mới ở `src/modern/` gọi `demoClient` và các mock API hiện có. Bản demo giữ đăng nhập trong bộ nhớ; tải lại trang sẽ quay về trạng thái chưa đăng nhập. Các màn W1–W7 cũ vẫn tồn tại trong source để không làm hỏng fixture và bài kiểm thử cũ, nhưng không còn nằm trong tuyến sử dụng chính.
-
+Các màn hình trong `src/modern/` gọi `demoClient`. Mặc định ứng dụng dùng API thật và khôi phục phiên qua `/api/v1/auth/refresh` nếu cookie phiên còn hiệu lực. Chế độ mock dành cho demo offline và test. Phiên đăng nhập mock nằm trong bộ nhớ và mất khi tải lại trang.

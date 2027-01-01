@@ -29,10 +29,6 @@ EXPECTED_WORKFLOWS: dict[str, dict[str, object]] = {
         "id": "CIMHealthCheck001",
         "requires_auth": False,
     },
-    "mock-event-receiver.json": {
-        "id": "CIMMockEventReceiver001",
-        "requires_auth": False,
-    },
     "event-processor.json": {
         "id": "CIMEventProcessor001",
         "requires_auth": True,

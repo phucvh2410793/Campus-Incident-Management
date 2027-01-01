@@ -1,5 +1,7 @@
 # Chính sách Bảo mật — Campus Incident Management
 
+[English](SECURITY.en.md) · **Tiếng Việt**
+
 Tài liệu này mô tả các biện pháp bảo mật hiện hành của hệ thống Campus Incident Management và quy trình báo cáo lỗ hổng.
 
 ## Kiểm soát bảo mật đã triển khai

@@ -1,5 +1,7 @@
 # Yêu cầu nghiệp vụ — Campus Incident Management
 
+[English](business-requirements.en.md) · **Tiếng Việt**
+
 Tài liệu này mô tả luồng nghiệp vụ của bản demo. Các quy tắc và tên bộ phận dùng dữ liệu giả, không thay thế quy trình xử lý sự cố của USTH. Request/response chi tiết nằm trong [API contract](api-contract.md); ca nghiệm thu nằm trong [kế hoạch kiểm thử](test-plan.md).
 
 ## Phạm vi MVP

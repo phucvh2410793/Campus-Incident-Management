@@ -80,7 +80,9 @@ def main() -> int:
     args = parser.parse_args()
 
     envelope = load_envelope(args)
-    raw_body = json.dumps(envelope, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    raw_body = json.dumps(envelope, separators=(",", ":"), ensure_ascii=False).encode(
+        "utf-8"
+    )
     timestamp = int(time.time()) + args.timestamp_offset
 
     headers = {
@@ -89,7 +91,9 @@ def main() -> int:
         "X-CIM-Timestamp": str(timestamp),
         "X-CIM-Signature": sign(timestamp, raw_body, args.secret),
     }
-    request = urllib.request.Request(args.url, data=raw_body, headers=headers, method="POST")
+    request = urllib.request.Request(
+        args.url, data=raw_body, headers=headers, method="POST"
+    )
 
     try:
         with urllib.request.urlopen(request, timeout=15) as response:

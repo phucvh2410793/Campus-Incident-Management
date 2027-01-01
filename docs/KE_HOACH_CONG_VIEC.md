@@ -1,5 +1,7 @@
 # Kế hoạch công việc Campus Incident Management
 
+[English](KE_HOACH_CONG_VIEC.en.md) · **Tiếng Việt**
+
 **Thời gian:** 12/10/2026–03/01/2027 cho phát triển và kiểm thử. Từ 04/01 đến 12/01/2027 dành cho ôn tập, diễn tập và bảo vệ.
 
 Kế hoạch chia theo bảy mảng N1–N7. Phạm vi MVP gồm rò nước, nguy hiểm điện và phishing.
