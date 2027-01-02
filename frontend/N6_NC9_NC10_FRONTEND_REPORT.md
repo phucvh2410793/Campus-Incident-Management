@@ -1,8 +1,8 @@
 # N6 (NC9–NC10): Báo cáo Frontend & Hướng dẫn Nghiệm thu UX Sinh viên
 
 - **Phụ trách:** Đỗ Tuấn Kiệt (`N6` — Trải nghiệm báo cáo của sinh viên FE)
-- **Phạm vi:** 100% trong thư mục `frontend/` (không chỉnh sửa backend và không sửa Staff UI).
-- **Hệ thiết kế:** Đồng bộ hoàn toàn theo `evondevKit` (`ui-ux` flat modern UI, WAI-ARIA keyboard, mobile $\le 768$px, touch target $\ge 44$px).
+- **Phạm vi:** Biểu mẫu, theo dõi báo cáo và hộp thư người báo.
+- **Giao diện:** Hỗ trợ bàn phím, bố cục mobile đến 768 px và vùng chạm tối thiểu 44 px.
 
 ---
 
@@ -10,10 +10,10 @@
 
 | Mã task | Tuần | Nội dung chính | Kết quả kiểm thử |
 | --- | --- | --- | --- |
-| **N6-NC9-01** | W9 | Form chung có đường **"Vấn đề khác / Chưa rõ"** (`other_unknown`), **không tự chọn mặc định rò nước**, hỗ trợ mất thẻ (`student_service`), vệ sinh (`sanitation`), góp ý (`other_unknown`), lưu nháp local theo `userId` có thời hạn **TTL 24 giờ**, khôi phục sau refresh, xóa khi gửi / logout | **PASS** (`test:n6:nc9`) |
-| **N6-NC9-02** | W9 | Ghép danh mục active (`/api/v1/catalog/categories`), tòa/khu vực/phòng (`/api/v1/catalog/locations`) hỗ trợ **không rõ / không áp dụng** (`unknown` / `not_applicable`), tạo/xem/list category mới giữ nguyên 3 loại cũ, giữ dữ liệu form khi lỗi validation (`422`) / session (`401`) / idempotency (`409`) | **PASS** (`test:n6:nc9`) |
-| **N6-NC10-01** | W10 | Nối draft server N2 (`/api/v1/incidents/drafts/current`) kèm lần lưu gần nhất & xử lý xung đột `409 draft_conflict`, hiển thị & trả lời yêu cầu bổ sung N4, xác nhận / chưa đồng ý kết quả xử lý, Personal Inbox N5 (`/api/v1/inbox*`) với unread count, deep link `/incidents/:id` và trạng thái loading / empty / error + retry | **PASS** (`test:n6:nc10`) |
-| **N6-NC10-02** | W10 | Nghiệm thu UX sinh viên cho luồng mở rộng: sinh viên biết rõ **Bộ phận phụ trách**, **Người đang xử lý** và có banner cảnh báo **khi nào cần bổ sung thông tin** ngay trên chi tiết hồ sơ; đảm bảo không mất nháp, không lộ dữ liệu chéo tài khoản | **PASS** (`test:n6:nc9` + `test:n6:nc10`) |
+| **N6-NC9-01** | W9 | Form chung có đường **"Vấn đề khác / Chưa rõ"** (`other_unknown`), **không tự chọn mặc định rò nước**, hỗ trợ mất thẻ (`student_service`), vệ sinh (`sanitation`), góp ý (`other_unknown`), lưu nháp local theo `userId` có thời hạn **TTL 24 giờ**, khôi phục sau refresh, xóa khi gửi / logout | Đạt (`test:n6:nc9`) |
+| **N6-NC9-02** | W9 | Ghép danh mục active (`/api/v1/catalog/categories`), tòa/khu vực/phòng (`/api/v1/catalog/locations`) hỗ trợ **không rõ / không áp dụng** (`unknown` / `not_applicable`), tạo/xem/list category mới giữ nguyên 3 loại cũ, giữ dữ liệu form khi lỗi validation (`422`) / session (`401`) / idempotency (`409`) | Đạt (`test:n6:nc9`) |
+| **N6-NC10-01** | W10 | Nối draft server N2 (`/api/v1/incidents/drafts/current`) kèm lần lưu gần nhất & xử lý xung đột `409 draft_conflict`, hiển thị & trả lời yêu cầu bổ sung N4, xác nhận / chưa đồng ý kết quả xử lý, Personal Inbox N5 (`/api/v1/inbox*`) với unread count, deep link `/incidents/:id` và trạng thái loading / empty / error + retry | Đạt (`test:n6:nc10`) |
+| **N6-NC10-02** | W10 | Nghiệm thu UX sinh viên cho luồng mở rộng: sinh viên biết rõ **Bộ phận phụ trách**, **Người đang xử lý** và có banner cảnh báo **khi nào cần bổ sung thông tin** ngay trên chi tiết hồ sơ; đảm bảo không mất nháp, không lộ dữ liệu chéo tài khoản | Đạt (`test:n6:nc9` + `test:n6:nc10`) |
 
 ---
 
@@ -47,8 +47,8 @@
 ## 4. Kết quả kiểm thử tự động & đóng băng giao diện
 
 Trên Chrome mobile, người báo lưu nháp, tải lại trang và tiếp tục nhập bằng bàn phím. Gửi nháp kèm ảnh qua API thật, rồi gửi lại đúng request, trả về cùng ID báo cáo. Nháp đã gửi biến mất khỏi máy chủ. Người báo mở yêu cầu bổ sung từ inbox, trả lời và xác nhận kết quả sau khi nhân viên xử lý.
-- `npm --prefix frontend run test:n6:nc9`: **100% PASS**
-- `npm --prefix frontend run test:n6:nc10`: **100% PASS**
-- `npm --prefix frontend test`: **100% PASS**
-- `npm --prefix frontend run lint`: **0 errors**
-- `npm --prefix frontend run build`: **PASS**
+- `npm --prefix frontend run test:n6:nc9`: Đạt
+- `npm --prefix frontend run test:n6:nc10`: Đạt
+- `npm --prefix frontend test`: Đạt
+- `npm --prefix frontend run lint`: 0 lỗi
+- `npm --prefix frontend run build`: Đạt

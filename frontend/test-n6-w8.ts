@@ -197,5 +197,5 @@ const demoDetail = await demoClient.getReporterIncidentDetail(created.data.id)
 assert.strictEqual(demoDetail.id, created.data.id)
 console.log('✓ demoClient kết nối và thực hiện truy vấn thông suốt qua ReporterApiAdapter')
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ TASK N6-W08 CỦA ĐỖ TUẤN KIỆT!')
+console.log('Đạt các kiểm thử N6-W08.')
 console.log('✅ Tiêu chí hoàn thành cốt lõi: Thay mock bằng API thật N1/N2 theo adapter; xử lý 401/403/404/409; luồng reporter thật chạy; xung đột yêu cầu tải lại.\n')

@@ -8,12 +8,12 @@ The project was developed by a Cyber Security student team at the University of 
 
 ## Project documentation
 
-- [Weekly work plan](docs/KE_HOACH_CONG_VIEC.md)
-- [Development setup](docs/development.md)
-- [Architecture](docs/architecture.md) · [Requirements](docs/requirements.md) · [API contract](docs/api-contract.md)
-- [Business requirements](docs/business-requirements.md) · [Test plan](docs/test-plan.md)
-- [Security](SECURITY.md)
-- [n8n workflows](workflows/README.md) · [Identity and database runbook](docs/runbooks/identity-and-database.md)
+- [Weekly work plan](docs/KE_HOACH_CONG_VIEC.en.md)
+- [Development setup](docs/development.en.md)
+- [Architecture](docs/architecture.en.md) · [Requirements](docs/requirements.en.md) · [API contract](docs/api-contract.en.md)
+- [Business requirements](docs/business-requirements.en.md) · [Test plan](docs/test-plan.en.md)
+- [Security](SECURITY.en.md)
+- [n8n workflows](workflows/README.en.md) · [Identity and database runbook](docs/runbooks/identity-and-database.en.md)
 
 The N1–N7 workstreams cover identity and access, incident intake, classification and SLA, incident handling, automation, the reporter interface, and the staff interface. The work plan tracks responsibilities and integration milestones.
 

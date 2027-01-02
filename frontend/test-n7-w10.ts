@@ -312,5 +312,5 @@ console.log(`✓ Automation Outbox #${failedEvent.id}: Đã chặn quyền/valid
 await demoClient.logout()
 staffApiAdapter.resetData()
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ TASK N7-W10 CỦA NGUYỄN NHẬT QUANG!')
+console.log('Đạt các kiểm thử N7-W10.')
 console.log('✅ Tiêu chí hoàn thành cốt lõi: E2E staff/manager xanh, T16 phần staff xanh, lỗi quyền/automation chuẩn xác, UI/DB/timeline cùng trạng thái.')

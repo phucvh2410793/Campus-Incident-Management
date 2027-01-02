@@ -1,5 +1,7 @@
 # API contract — Campus Incident Management
 
+[English](api-contract.en.md) · **Tiếng Việt**
+
 Request, response và quyền của các endpoint `/api/v1` nằm ở đây. Khi thêm endpoint, cập nhật OpenAPI và test cùng lúc. Luồng nghiệp vụ và rule `demo-v1` được mô tả trong [yêu cầu nghiệp vụ](business-requirements.md). Demo dùng dữ liệu giả.
 
 ## 1. Quy ước chung

@@ -152,5 +152,5 @@ console.log('✓ Tài liệu docs/n7-demo-handover.md đầy đủ kịch bản 
 
 await demoClient.logout()
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ TASK N7-W11 CỦA NGUYỄN NHẬT QUANG!')
+console.log('Đạt các kiểm thử N7-W11.')
 console.log('✅ Tiêu chí hoàn thành cốt lõi: Demo trọn luồng cùng N6, reset dữ liệu sạch, số liệu/rubric khớp bản chạy.')

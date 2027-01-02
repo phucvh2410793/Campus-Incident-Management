@@ -232,4 +232,4 @@ console.log('✓ Đạt toàn bộ tiêu chí UX sinh viên (không tự chọn 
 await demoClient.logout()
 demoClient.resetDemoData()
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ N6-NC9-01, N6-NC9-02 & N6-NC10-02 CỦA ĐỖ TUẤN KIỆT!')
+console.log('Đạt các kiểm thử N6-NC9-01, N6-NC9-02 & N6-NC10-02.')

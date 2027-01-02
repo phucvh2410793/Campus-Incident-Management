@@ -454,5 +454,5 @@ console.log('✓ demoClient tích hợp đầy đủ: acknowledge, resolve, clos
 
 staffApiAdapter.resetData()
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ TASK N7-W06 CỦA NGUYỄN NHẬT QUANG!')
+console.log('Đạt các kiểm thử N7-W06.')
 console.log('✅ Tiêu chí hoàn thành cốt lõi: Không hiện hành động sai trạng thái; backend vẫn là nơi quyết định quyền.')

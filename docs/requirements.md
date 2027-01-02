@@ -1,5 +1,7 @@
 # Yêu cầu dự án
 
+[English](requirements.en.md) · **Tiếng Việt**
+
 Chi tiết vai trò, form, quyền và luồng xử lý nằm trong [yêu cầu nghiệp vụ](business-requirements.md). Demo dùng dữ liệu giả.
 
 ## Nền tảng

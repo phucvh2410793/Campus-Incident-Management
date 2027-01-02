@@ -219,13 +219,21 @@ def run_e2e_verification() -> dict[str, Any]:
                 (EventType.RESOLUTION_FEEDBACK, {"actor_id": str(reporter.id)}),
                 (
                     EventType.INCIDENT_COMMENTED,
-                    {"visibility": "public", "author_role": "handler", "actor_id": str(handler.id)},
+                    {
+                        "visibility": "public",
+                        "author_role": "handler",
+                        "actor_id": str(handler.id),
+                    },
                 ),
                 (EventType.INCIDENT_SUPPLEMENTED, {"actor_id": str(reporter.id)}),
                 (EventType.INCIDENT_STATE_CHANGED, {"public_state": "in_progress"}),
                 (
                     EventType.INCIDENT_COMMENTED,
-                    {"visibility": "internal", "author_role": "handler", "actor_id": str(outsider.id)},
+                    {
+                        "visibility": "internal",
+                        "author_role": "handler",
+                        "actor_id": str(outsider.id),
+                    },
                 ),
             ]
 
@@ -259,9 +267,13 @@ def run_e2e_verification() -> dict[str, Any]:
             with SessionFactory() as db:
                 for idx, (ev_type, ev_id) in enumerate(event_ids):
                     ev = db.get(OutboxEvent, ev_id)
-                    notif = db.scalar(select(Notification).where(Notification.event_id == ev_id))
+                    notif = db.scalar(
+                        select(Notification).where(Notification.event_id == ev_id)
+                    )
                     inbox = db.scalar(
-                        select(InboxNotification).where(InboxNotification.event_id == ev_id)
+                        select(InboxNotification).where(
+                            InboxNotification.event_id == ev_id
+                        )
                     )
                     exec_info = webhook.executions[idx]
                     is_internal = idx == len(event_ids) - 1
@@ -282,7 +294,9 @@ def run_e2e_verification() -> dict[str, Any]:
                             "execution_run_id": exec_info["run_id"],
                             "notification_id": str(notif.id) if notif else None,
                             "notification_status": notif.status if notif else None,
-                            "provider_message_id": notif.provider_message_id if notif else None,
+                            "provider_message_id": notif.provider_message_id
+                            if notif
+                            else None,
                             "inbox_id": str(inbox.id) if inbox else None,
                             "inbox_deep_link": inbox.deep_link if inbox else None,
                             "mailbox_captured": mail_entry,
@@ -307,7 +321,9 @@ def run_e2e_verification() -> dict[str, Any]:
             first_item_id = rep_inbox["items"][0]["id"]
             open_ok = client.get(f"/api/v1/inbox/{first_item_id}/open")
             active_user["user"] = outsider
-            cross_user_blocked = client.get(f"/api/v1/inbox/{first_item_id}/open").status_code
+            cross_user_blocked = client.get(
+                f"/api/v1/inbox/{first_item_id}/open"
+            ).status_code
             evidence["checks"]["inbox_permissions"] = {
                 "reporter_unread_count": rep_inbox["unread_count"],
                 "reporter_open_status": open_ok.status_code,
@@ -371,14 +387,18 @@ def run_e2e_verification() -> dict[str, Any]:
                 reporter_email=reporter.email,
             )
             with SessionFactory() as db:
-                u_notif, _, _ = dispatch_notification_task(db, uncertain_ev_id, uncertain_mail)
+                u_notif, _, _ = dispatch_notification_task(
+                    db, uncertain_ev_id, uncertain_mail
+                )
                 db.commit()
                 u_id = u_notif.id
                 u_status = u_notif.status
             conns_before = mailbox.connection_count
             mailbox.mode = "ok"
             with SessionFactory() as db:
-                _, _, resent = dispatch_notification_task(db, uncertain_ev_id, uncertain_mail)
+                _, _, resent = dispatch_notification_task(
+                    db, uncertain_ev_id, uncertain_mail
+                )
             evidence["checks"]["uncertain_no_blind_retry"] = {
                 "notification_id": str(u_id),
                 "recorded_status": u_status,

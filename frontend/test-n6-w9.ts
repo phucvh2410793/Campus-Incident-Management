@@ -95,5 +95,5 @@ assert.ok(cssSource.includes('@media (max-width: 768px)'), 'CSS phải có Media
 assert.ok(cssSource.includes('max-width: 100vw'), 'Panel chi tiết phải co giãn toàn màn hình trên mobile')
 console.log('✓ Giao diện di động (<= 768px): Tối ưu độ rộng toàn màn hình 100vw, chống tràn ngang và tối ưu thao tác ngón tay')
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ TASK N6-W09 CỦA ĐỖ TUẤN KIỆT!')
+console.log('Đạt các kiểm thử N6-W09.')
 console.log('✅ Tiêu chí hoàn thành cốt lõi: Rà mobile, bàn phím, label, focus và thông tin priority không chỉ bằng màu; kịch bản chính thao tác trên điện thoại/laptop bằng bàn phím.\n')

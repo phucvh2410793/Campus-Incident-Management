@@ -260,9 +260,9 @@ try {
 }
 
 // ============================================================================
-// 5. KIỂM TRA ĐỒNG BỘ GIAO DIỆN EVONDEVKIT TRÊN ADMIN / STAFF / REPORTER
+// 5. THÀNH PHẦN GIAO DIỆN QUẢN TRỊ VÀ HÀNG ĐỢI
 // ============================================================================
-console.log('\n--- 5. Kiểm tra Đồng bộ Giao diện evondevKit ---')
+console.log('\n--- 5. Kiểm tra các thành phần giao diện ---')
 const adminUi = readFileSync(resolve(process.cwd(), 'src/modern/AdminWorkspace.tsx'), 'utf-8')
 const staffUi = readFileSync(resolve(process.cwd(), 'src/modern/StaffWorkspace.tsx'), 'utf-8')
 const appUi = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf-8')
@@ -270,10 +270,10 @@ const appUi = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf-8')
 assert.ok(adminUi.includes('role="tablist"') && adminUi.includes('m-adapter-toggle') && adminUi.includes('m-alert-box'))
 assert.ok(staffUi.includes('Lọc theo danh mục') && staffUi.includes('Hàng đợi chung (Chờ phân loại)'))
 assert.ok(appUi.includes('AdminWorkspace') && appUi.includes("admin: '/admin'"))
-console.log('✓ AdminWorkspace, StaffWorkspace và App.tsx đồng bộ hoàn toàn theo form evondevKit')
+console.log('✓ AdminWorkspace, StaffWorkspace và App.tsx có các thành phần được kiểm tra')
 
 await demoClient.logout()
 demoClient.resetDemoData()
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ TASK N7-NC9-02 CỦA NGUYỄN NHẬT QUANG!')
+console.log('Đạt các kiểm thử N7-NC9-02.')
 console.log('✅ Tiêu chí hoàn thành: Quản trị category/department/location/user theo API N1; nối hàng đợi chung & bộ lọc N2/N3; hiển thị rõ lỗi quyền/dependency/disable.')

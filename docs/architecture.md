@@ -1,5 +1,7 @@
 # Kiến trúc hệ thống
 
+[English](architecture.en.md) · **Tiếng Việt**
+
 ## Thành phần hiện tại
 
 ```mermaid

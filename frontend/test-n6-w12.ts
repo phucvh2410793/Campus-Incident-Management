@@ -209,5 +209,5 @@ const viteConfig = readFileSync(resolve(process.cwd(), 'vite.config.ts'), 'utf-8
 assert.ok(viteConfig.includes('/api'), 'vite.config.ts phải cấu hình proxy /api tới backend trong Compose')
 console.log('✓ Cấu hình Vite proxy (/api) sẵn sàng cho bản Compose cuối')
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ TASK N6-W12 CỦA ĐỖ TUẤN KIỆT!')
+console.log('Đạt các kiểm thử N6-W12.')
 console.log('✅ Tiêu chí hoàn thành cốt lõi: Ba form, upload, xem tiến độ ổn định; đã sửa lỗi chặn demo và đóng băng UI trước 04/01.')

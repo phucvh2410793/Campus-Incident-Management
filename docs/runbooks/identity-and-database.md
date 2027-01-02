@@ -1,5 +1,7 @@
 # Tài khoản và PostgreSQL: seed, backup, restore
 
+[English](identity-and-database.en.md) · **Tiếng Việt**
+
 Các lệnh chạy từ gốc repo bằng PowerShell. Diễn tập restore trên database riêng. Không ghi mật khẩu vào Git hay tài liệu.
 
 ## Tạo tài khoản mẫu

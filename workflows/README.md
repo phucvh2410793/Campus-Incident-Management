@@ -1,5 +1,7 @@
 # Workflow n8n
 
+[English](README.en.md) · **Tiếng Việt**
+
 > **Tài liệu vận hành chuẩn**: Xem hướng dẫn chi tiết toàn diện về dựng n8n sạch, cấu hình credentials ngoài Git, import 4 workflow, kiểm tra hàng chờ lỗi và phục hồi sự cố tại [N5 Runbook](../docs/n5-runbook.md).
 
 ## 1. Workflow kiểm tra kết nối (`health-check.json`)
@@ -28,50 +30,9 @@ Image n8n hiện báo thiếu Python task runner nội bộ. Hai node Manual Tri
 
 ---
 
-## 2. Workflow giả lập nhận event (`mock-event-receiver.json` — N5 W2)
+## 2. Workflow xử lý event có xác thực (`event-processor.json` — N5 W5)
 
-`mock-event-receiver.json` là workflow giả lập (mock receiver) cho mảng N5 W2:
-- **Webhook Receiver**: Nhận POST request tại webhook path `events` (`http://localhost:5678/webhook/events` hoặc `http://localhost:5678/webhook-test/events`).
-- **Validate Event Envelope**: Kiểm tra các trường bắt buộc của CIM envelope (`event_id`, `event_type`).
-- **Acknowledge Event (200 OK)**: Trả về HTTP 200 kèm JSON confirmation:
-  ```json
-  {
-    "status": "received",
-    "event_id": "<event_id>",
-    "event_type": "<event_type>",
-    "run_id": "mock-run-001",
-    "message": "Mock payload accepted"
-  }
-  ```
-- **Reject Invalid Event (422)**: Trả về HTTP 422 nếu payload thiếu trường bắt buộc.
-- **Pin Data**: Chứa sẵn fixture event `incident.reported` để chạy thử trực tiếp trong canvas n8n mà không cần backend đang hoạt động.
-
-### Chạy thử webhook giả lập
-
-Khởi động n8n và tạo owner account trên `http://localhost:5678` nếu đây là lần chạy đầu. Sau đó, từ thư mục gốc dự án:
-
-```powershell
-docker compose cp workflows/mock-event-receiver.json n8n:/tmp/cim-mock-event-receiver.json
-docker compose exec -T -e N8N_RUNNERS_BROKER_PORT=5680 n8n n8n import:workflow --input=/tmp/cim-mock-event-receiver.json
-docker compose exec -T -e N8N_RUNNERS_BROKER_PORT=5680 n8n n8n publish:workflow --id=CIMMockEventReceiver001
-docker compose restart n8n
-
-$url = 'http://localhost:5678/webhook/events'
-$valid = @{ event_id = 'd69996e8-ae76-44d4-a396-41694498feb3'; event_type = 'incident.reported' } | ConvertTo-Json -Compress
-$invalid = @{ event_id = 'd69996e8-ae76-44d4-a396-41694498feb3' } | ConvertTo-Json -Compress
-(Invoke-WebRequest $url -Method Post -Body $valid -ContentType 'application/json').StatusCode
-(Invoke-WebRequest $url -Method Post -Body $invalid -ContentType 'application/json' -SkipHttpErrorCheck).StatusCode
-```
-
-Hai dòng cuối phải lần lượt trả `200` và `422`. Workflow chỉ có Webhook Trigger nên gửi HTTP POST để kiểm tra; lệnh `n8n execute` không khởi chạy được workflow này. Nếu import một phiên bản mới, publish và restart lại n8n trước khi gọi URL production.
-
-Workflow nghiệp vụ thực tế (gọi lại backend `/internal/events/{id}/evaluate` và gửi email) sẽ được hoàn thiện theo lộ trình tích hợp W5-W8.
-
----
-
-## 3. Workflow xử lý event có xác thực (`event-processor.json` — N5 W5)
-
-`event-processor.json` thay thế mock receiver ở các môi trường cần kiểm tra chữ ký thật:
+`event-processor.json` nhận và xác thực sự kiện từ outbox worker:
 
 - **Webhook Receiver**: nhận `POST` tại path `events`, bật **Raw Body** để chữ ký HMAC khớp đúng bytes gốc.
 - **Verify Signature**: gọi `POST /internal/webhooks/verify` của backend với raw body và các header `X-CIM-Event-ID`, `X-CIM-Timestamp`, `X-CIM-Signature`.
@@ -89,7 +50,7 @@ Workflow nghiệp vụ thực tế (gọi lại backend `/internal/events/{id}/e
 2. URL backend đã hardcode là `http://backend:8000` trong các node HTTP (n8n 2.x chặn
    `$env` trong expression). Nếu n8n chạy ngoài Compose, sửa 5 URL này sang địa chỉ backend thật.
 3. Dùng cùng `CIM_WEBHOOK_HMAC_SECRET` với dispatcher backend; secret nằm ngoài Git.
-4. Publish workflow. Nếu mock receiver W2 vẫn dùng path `events`, tắt mock trước để tránh trùng webhook.
+4. Publish workflow. Với n8n đã import bản demo W2, tắt workflow cũ dùng webhook `events` trước khi publish.
 
 ### Gửi thử
 
@@ -105,7 +66,7 @@ Acceptance test tự động của W5 nằm ở `backend/tests/test_automation_w
 
 ---
 
-## 4. Workflow thông báo và email thử nghiệm (`notification-processor.json` — N5 W6 & W7)
+## 3. Workflow thông báo và email thử nghiệm (`notification-processor.json` — N5 W6 & W7)
 
 `notification-processor.json` tiếp nhận yêu cầu gửi thông báo cho 3 kịch bản: **báo cáo (reported)**, **phân công (assigned)** và **khẩn cấp (P1)**:
 
@@ -147,7 +108,7 @@ Acceptance test tự động của W6 & W7 nằm tại `backend/tests/test_autom
 
 ---
 
-## 5. Workflow kiểm tra SLA định kỳ (`sla-check.json` — N5 W8)
+## 4. Workflow kiểm tra SLA định kỳ (`sla-check.json` — N5 W8)
 
 `sla-check.json` là workflow n8n chạy theo lịch định kỳ (cron/schedule trigger) để kích hoạt rà soát thời hạn tiếp nhận SLA:
 
@@ -168,7 +129,7 @@ backend\.venv\Scripts\python.exe -m pytest -q backend/tests/test_automation_w8_i
 
 ---
 
-## 6. Workflow thông báo cập nhật Public State (`notification-processor.json` — N5 W9)
+## 5. Workflow thông báo cập nhật Public State (`notification-processor.json` — N5 W9)
 
 `notification-processor.json` được cập nhật trong W9 để hỗ trợ kịch bản gửi email thông báo trạng thái công khai (`public_state_updated`) cho người báo sự cố:
 
@@ -184,7 +145,7 @@ backend\.venv\Scripts\python.exe -m pytest -q backend/tests/test_automation_w8_i
 
 ---
 
-## 7. Runbook Vận Hành, Dựng n8n Sạch và Xử Lý Sự Cố (N5 W11)
+## 6. Runbook Vận Hành, Dựng n8n Sạch và Xử Lý Sự Cố (N5 W11)
 
 Tài liệu [docs/n5-runbook.md](../docs/n5-runbook.md) cung cấp hướng dẫn vận hành chuẩn (SOP) chi tiết:
 - Dựng môi trường n8n sạch từ đầu với Docker Compose và tạo owner account.
@@ -196,7 +157,7 @@ Tài liệu [docs/n5-runbook.md](../docs/n5-runbook.md) cung cấp hướng dẫ
 
 ---
 
-## 8. Kiểm tra Xuất Workflow và Secrets Bàn Giao (N5 W12)
+## 7. Kiểm tra Xuất Workflow và Secrets Bàn Giao (N5 W12)
 
 Trước khi đóng băng và bàn giao, chạy script kiểm tra tự động để bảo đảm toàn bộ workflow trong `workflows/*.json` không chứa runtime ID, credential thật hay `active: true`:
 

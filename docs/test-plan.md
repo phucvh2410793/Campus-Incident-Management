@@ -1,5 +1,7 @@
 # Kế hoạch kiểm thử
 
+[English](test-plan.en.md) · **Tiếng Việt**
+
 ## Kiểm tra tự động
 
 | Thành phần | Kiểm tra | Giới hạn |

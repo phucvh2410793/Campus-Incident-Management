@@ -209,5 +209,5 @@ assert.ok(viteConfig.includes('/api'), 'vite.config.ts phải cấu hình proxy 
 assert.ok(composeConfig.includes('frontend:') && composeConfig.includes('backend:'), 'compose.yaml phải khai báo dịch vụ frontend và backend')
 console.log('✓ Cấu hình Vite proxy (/api) và Compose (frontend/backend) sẵn sàng cho bản chạy cuối')
 
-console.log('\n🎉 ĐẠT TOÀN BỘ CÁC MỤC KIỂM THỬ TASK N7-W12 CỦA NGUYỄN NHẬT QUANG!')
+console.log('Đạt các kiểm thử N7-W12.')
 console.log('✅ Tiêu chí hoàn thành cốt lõi: Regression staff trên Compose cuối xanh, đã sửa lỗi chặn demo và đóng băng UI trước 04/01.')
